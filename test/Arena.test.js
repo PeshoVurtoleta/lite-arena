@@ -1467,15 +1467,19 @@ test('Arena: clear > reuses every backing buffer (allocates nothing)', () => {
     assert.equal(pos.data.y, dataY);
 });
 
-test('Arena: onRetire > a rejected onRetire option is never honored (non-goal, in writing)', () => {
+test('Arena: onRetire > a rejected onRetire option throws at construction (non-goal, in writing)', () => {
     // Retirement deliberately does NOT call back into user code from the despawn
-    // path (see decisions/0004). Passing an `onRetire` must be inert -- the counter
-    // plus remainingCapacity() is the whole contract.
+    // path (see decisions/0004): `onRetire` stays a rejected shape -- the counter
+    // plus remainingCapacity() is the whole contract. It used to be inert (silently
+    // ignored); since M-86 the ctor options door rejects every own key but `checked`,
+    // so passing it now throws, and the callback is never called.
     let called = false;
-    const arena = new Arena(1, { onRetire: () => { called = true; } });
-    retireOneSlot(arena);
+    assert.throws(
+        () => new Arena(1, { onRetire: () => { called = true; } }),
+        (err) => err instanceof Error &&
+            err.message === 'lite-arena: Arena options accept only "checked"; got onRetire',
+    );
     assert.equal(called, false, 'onRetire must never fire -- it is a rejected shape');
-    assert.equal(arena.retiredCount, 1);
 });
 
 test('Arena: checked mode > a join() plan read after a later join() throws', () => {

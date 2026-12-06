@@ -564,6 +564,9 @@ the staleness guard only, and M-13 / M-22 scope foreign / contradiction checks t
 F-6 is a real fail-open on a development-only switch.
 **Outcome.** M-67 (docs landed, 1.12.1-C2): F-6 to backlog (a NEXT.md filler for a future minor, since it makes a
 silent typo throw); F-7 by design, one README / d.ts line.
+**Update.** F-6 FIXED in 1.13.0 (M-85..M-88): the ctor reuses checkOptionsBag (law 4: the fourth door on the
+shared helper), one read of `checked` before any allocation (law 2); gates test/ctor-options.test.js (10 rows red on
+1a5687e) + the A9 row.
 **Source:** audit F-6, F-7; M-67; ADR `decisions/0004-retirement-observability-and-clear.md`.
 
 ### #34 -- A parity golden can pin a bug (M-60 census trap)

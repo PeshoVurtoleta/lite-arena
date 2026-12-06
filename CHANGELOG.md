@@ -5,6 +5,29 @@ All notable changes to `@zakkster/lite-arena` are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.13.0] - 2026-12-06
+
+### Changed (behavior; MINOR per M-85)
+- `new Arena(n, options)` validates its options bag (audit F-6, M-85..M-88). Only `undefined` / `null` mean
+  "no options"; anything else must be a plain object (prototype `Object.prototype` or `null`) whose every own
+  key (Symbol / non-enumerable too) is `checked`. Three new throws:
+  `lite-arena: Arena options accept only "checked"; got <key>` (a non-object, array or function reports its
+  type; a function its name), `lite-arena: Arena options must be a plain object (prototype Object.prototype or
+  null), got <...>`, and `lite-arena: Arena options.checked must be true or false, got <type>` (an own
+  `checked` must be exactly `true` / `false`; own `undefined` = unchecked; inherited ignored).
+- The `maxEntities` error still comes first; the bag is validated before anything is allocated; an own
+  `checked` is read once, an absent one never.
+- `DEV && { checked: true }` with `DEV` false now throws; pass `DEV ? { checked: true } : undefined`.
+- `onRetire` (the rejected shape of ADR 0004 section 4) now throws instead of being silently inert.
+- Unchanged: every production hot path, the bytecode pins, and the d.ts type `{ checked?: boolean }`.
+
+### Tests
+- New `test/ctor-options.test.js`, 35 rows (A1-A8 + A10): unknown keys, plain-object check, `checked` values,
+  validation before allocation, Proxy trap order / single get, inherited `checked` ignored, parity vs 1a5687e (skips
+  without git history), 1024-cycle throw count, absolute instance-shape key lists. The `onRetire` row in
+  `test/Arena.test.js` now asserts the throw. Test counts: 699 tests (697 pass, 0 fail, 2 skipped without
+  `--expose-gc`, node v26.8.2, 2026-12-06).
+
 ## [1.12.2] - 2026-12-06
 
 1.12.2 test / tooling patch: no runtime change (Arena.js, Arena.d.ts, llms.txt unchanged); README test counts and

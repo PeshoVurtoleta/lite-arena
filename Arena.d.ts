@@ -212,7 +212,14 @@ export class Arena {
      *   Checked `join(a, b)` validates plan staleness ONLY: it has no foreign-set / same-set
      *   guard (those are `joinN`'s checked M-13 / M-22 checks; AR-09, ADR 0004 section 5).
      *   The production hot paths are byte-for-byte unaffected by this flag.
-     * @throws Error when `maxEntities` is not an integer in that range.
+     * @throws Error when `maxEntities` is not an integer in that range (checked first; wins over an options error).
+     * @throws Error `lite-arena: Arena options must be a plain object (prototype Object.prototype or null), got <...>`
+     *   when `options` is a non-array object whose prototype is neither `Object.prototype` nor `null`
+     *   (own keys are checked first; M-86).
+     * @throws Error `lite-arena: Arena options accept only "checked"; got <key>` for any other own key (Symbol /
+     *   non-enumerable too), or `got <type>` for a non-object, an array or a function (e.g. `false` -> `got boolean`) (M-86).
+     * @throws Error `lite-arena: Arena options.checked must be true or false, got <type>` when an own `checked` is
+     *   not a boolean (own `undefined` = unchecked; inherited ignored; M-87 / M-88).
      */
     constructor(maxEntities: number, options?: { checked?: boolean });
 

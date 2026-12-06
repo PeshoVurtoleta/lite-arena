@@ -312,15 +312,15 @@ function checkedIsAlive(entity) {
 
 /**
  * COLD: the options-bag door shared by registerFlags() / registerFlagsHi() (M-9 /
- * M-17 / M-40) and registerComponent() (M-56). The caller has already ruled out
- * undefined / null (an omitted bag). Throws unless `options` is an object (not an
+ * M-17 / M-40), registerComponent() (M-56) and the Arena constructor (M-86). The
+ * caller has already ruled out undefined / null (an omitted bag). Throws unless `options` is an object (not an
  * array) whose every OWN key -- Symbol and non-enumerable keys too (Reflect.ownKeys)
  * -- is `allowed`, and whose prototype is Object.prototype or null (a PLAIN object).
  * Reads no option VALUE: each caller reads its one allowed key itself, once.
  * `method` names the caller in every message, so the flag methods' wording is
  * unchanged.
- * @param {string} method - 'registerFlags', 'registerFlagsHi' or 'registerComponent'.
- * @param {string} allowed - the one allowed own key ('indexed' or 'buffers').
+ * @param {string} method - 'registerFlags', 'registerFlagsHi', 'registerComponent' or 'Arena'.
+ * @param {string} allowed - the one allowed own key ('indexed', 'buffers' or 'checked').
  * @param {*} options - the caller's options argument (not undefined / null).
  * @throws {Error} On a non-object, an array, any other own key, or a non-plain prototype.
  */
@@ -896,11 +896,38 @@ export class Arena {
      *   Leave it off in shipping builds -- the production hot paths (join()'s
      *   reused scratch, the prototype `idx()` and the prototype flag methods)
      *   are byte-for-byte unaffected by this flag.
-     * @throws {Error} If `maxEntities` is not an integer in [1, 1048575].
+     *   M-86: `options` is undefined, null or a PLAIN object (prototype Object.prototype
+     *   or null) whose only own key -- Symbol and non-enumerable keys count -- is
+     *   `checked`; `{}` is unchecked. M-87: an own `checked` is read once and must be
+     *   exactly true or false (an own undefined = unchecked); an inherited one is ignored.
+     *   Validated after `maxEntities` and before anything is allocated.
+     * @throws {Error} If `maxEntities` is not an integer in [1, 1048575] (checked first).
+     * @throws {Error} M-86: `options` is not undefined / null / a plain object, or has an
+     *   own key other than `checked` (`Arena options accept only "checked"; got <key>`).
+     * @throws {Error} M-87: an own `options.checked` other than true / false / undefined
+     *   (`Arena options.checked must be true or false, got <type>`).
      */
     constructor(maxEntities, options) {
         if (!Number.isInteger(maxEntities) || maxEntities < 1 || maxEntities > INDEX_MASK) {
             throw new Error(`lite-arena: maxEntities must be an integer in [1, ${INDEX_MASK}], got ${maxEntities}`);
+        }
+
+        // M-86 / M-87 / M-88: the options door, validated BEFORE any allocation or
+        // state write (a maxEntities error above wins). A PLAIN object whose only own
+        // key is `checked` (shared door; checkOptionsBag); `checked` is read ONCE, own
+        // key only (an inherited Object.prototype.checked must not turn checks on),
+        // and must be exactly true or false (an own undefined = unchecked).
+        let checked = false;
+        if (options != null) {
+            checkOptionsBag('Arena', 'checked', options);
+            if (Object.hasOwn(options, 'checked')) {
+                const v = options.checked;
+                if (v === true) checked = true;
+                else if (v !== false && v !== undefined) {
+                    throw new Error('lite-arena: Arena options.checked must be true or false, got ' +
+                        describeSchemaValue(v));
+                }
+            }
         }
 
         this.capacity = maxEntities | 0;
@@ -961,7 +988,7 @@ export class Arena {
         // arena gets validating setFlags/clearFlags/hasFlags (M-16), a joinN that
         // rejects a supplied non-32-bit-integer mask (M-20) and an isAlive that rejects
         // a non-int32 handle (M-57), all below.
-        this._checked = !!(options && options.checked === true);
+        this._checked = checked;
 
         // Monotonic version stamp for join() plans, bumped on every checked join()
         // so a plan read after a subsequent join() throws instead of silently

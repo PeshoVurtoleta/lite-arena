@@ -90,6 +90,9 @@ retirement between frames, which is when a caller can actually respond (raise
 capacity, stop churning). An `onRetire` option is therefore inert: passing one
 is silently ignored, and a test pins that it never fires.
 
+Amended in 1.13.0 (M-86): unknown constructor options throw, so an `onRetire` option now throws
+instead of being ignored; the test pins the throw.
+
 ### 5. Checked mode -- one flag, off by default, zero production cost (AR-09, AR-11)
 
 `new Arena(n, { checked: true })` turns on development-only assertions. It closes
@@ -118,7 +121,8 @@ AR-11, which 0003 deferred, WITHOUT the fast-path tax that forced the deferral:
 
 - New API: `remainingCapacity()`, `clear()`, and an optional
   `new Arena(n, { checked: true })`. All additive; no existing signature changes
-  meaning. `new Arena(n)` behaves exactly as before.
+  meaning. (Amended in 1.13.0, M-86: the options bag is validated; a bag that used
+  to be ignored can now throw.) `new Arena(n)` behaves exactly as before.
 - `spawn()`'s exhaustion message text changed (it still contains
   `"out of memory"`, so `/out of memory/` matchers keep passing) and now names
   the cause and the counts.

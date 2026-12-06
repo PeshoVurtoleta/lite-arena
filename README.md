@@ -313,7 +313,11 @@ Rule of thumb (an illustrative heuristic, not a measurement): once your per-fram
 | `maxEntities` | `number` | Integer in `[1, 1_048_575]`. Hard cap on living entities; sizes all backing TypedArrays. |
 | `options` | `{ checked?: boolean }` | Optional. `checked: true` enables development-mode assertions — see [Checked mode](#checked-mode-development-only). **Off** by default and byte-for-byte zero-cost on the production hot paths. |
 
-Throws if `maxEntities` is out of range or non-integer.
+Throws (DETERMINISTIC, gated by `test/ctor-options.test.js`):
+- `maxEntities` out of range or non-integer (checked first; this error wins over an options error);
+- an own key other than `checked` (Symbol / non-enumerable too; a typo such as `checkd`, or `onRetire`): `lite-arena: Arena options accept only "checked"; got <key>`; a non-object other than `undefined` / `null`, an array or a function (e.g. `false` from `DEV && {...}`): the same message with `got <type>` (a function reports its name); an object whose prototype is neither `Object.prototype` nor `null` (keys are checked first): `lite-arena: Arena options must be a plain object ...`;
+- an own `checked` that is not exactly `true` or `false` (own `undefined` = unchecked; an inherited one is ignored): `lite-arena: Arena options.checked must be true or false, got <type>`.
+- the bag is validated before anything is allocated, and an own `checked` is read exactly once, an absent one never (A4b / A4c / A5b of `test/ctor-options.test.js`).
 
 ### `Arena` instance members
 
@@ -492,7 +496,7 @@ A lying schema used to silently produce a polymorphic `Array` or a boxed `Number
 
 ### Checked mode (development only)
 
-`new Arena(n, { checked: true })` turns on assertions that catch silent API misuse: a stale `join()` plan, a misused `idx()`, a flag mask (or `joinN` mask) that is not a 32-bit integer (a supplied-but-`undefined` `joinN` mask or `hasFlags` / `hasFlagsHi` `excluded` mask included), an entity handle that is not an int32 (a `>>> 0` / Uint32Array copy: `isAlive` / `despawn` / `add` / `has` / `remove` throw, M-57), and a bad `flag` / `prev` passed to `nextFlagged` / the other indexed-flag methods. All are **off by default and byte-for-byte zero-cost in production** -- the production `join()` scratch, the prototype `idx()` and the prototype flag methods are unaffected by the flag (the checked versions are own properties that shadow them; on an indexed arena they delegate to the installed indexed bodies). Turn it on in tests, off in shipping builds.
+`new Arena(n, { checked: true })` turns on assertions that catch silent API misuse: a stale `join()` plan, a misused `idx()`, a flag mask (or `joinN` mask) that is not a 32-bit integer (a supplied-but-`undefined` `joinN` mask or `hasFlags` / `hasFlagsHi` `excluded` mask included), an entity handle that is not an int32 (a `>>> 0` / Uint32Array copy: `isAlive` / `despawn` / `add` / `has` / `remove` throw, M-57), and a bad `flag` / `prev` passed to `nextFlagged` / the other indexed-flag methods. All are **off by default and byte-for-byte zero-cost in production** -- the production `join()` scratch, the prototype `idx()` and the prototype flag methods are unaffected by the flag (the checked versions are own properties that shadow them; on an indexed arena they delegate to the installed indexed bodies). Turn it on in tests, off in shipping builds. A misspelled key or a non-boolean `checked` throws at construction, so a typo can no longer run silently unchecked; pass `DEV ? { checked: true } : undefined`, because `DEV && { checked: true }` with `DEV` false is `false` and now throws.
 
 Scope note (M-67): checked `join(a, b)` validates plan staleness only. It has no foreign-set or same-set guard; those belong to `joinN`'s checked M-13 / M-22 checks (AR-09, ADR 0004 section 5).
 
@@ -596,11 +600,12 @@ Four levels of verification, depending on how deep you want to go.
 npm test
 ```
 
-Runs **664 test cases** (662 pass, 2 skipped without `--expose-gc`, on node v26.8.2, 2026-12-06; other node versions also skip the 6 version-pinned bytecode rows, node majors other than 24 / 26 / 27 the import-audit live and must-fail rows, and node < 22 every row that spawns a lite-utils script) under `node --test`, covering:
+Runs **699 test cases** (697 pass, 2 skipped without `--expose-gc`, on node v26.8.2, 2026-12-06; other node versions also skip the 6 version-pinned bytecode rows, node majors other than 24 / 26 / 27 the import-audit live and must-fail rows, and node < 22 every row that spawns a lite-utils script) under `node --test`, covering:
 
 | Group | What's tested |
 |---|---|
 | Construction & validation | bounds, integer check, NaN/Infinity rejection, type coercion |
+| Constructor options door (1.13.0) | unknown / Symbol / non-enumerable keys, plain-object check, `checked` values, validation before allocation, Proxy trap order, inherited `checked` ignored, parity vs 1a5687e (skips without git history), 1024-cycle throw count, instance-shape key lists (`test/ctor-options.test.js`, 35 rows) |
 | Lifecycle | spawn / despawn / isAlive, free-list exhaustion, slot reuse |
 | Generational handles | stale-handle rejection, 4095-cycle slot retirement (fail-closed rollover), sign-bit / negative handles |
 | Schema validation | nine accepted TypedArray types, rejected types (`Array`, `BigInt64Array`, …), `__proto__` / symbol keys, null-prototype `data` |
@@ -622,7 +627,7 @@ Runs **664 test cases** (662 pass, 2 skipped without `--expose-gc`, on node v26.
 | Tooling gates | the sha256 pins + `--self-test` smoke of the exact-pinned `@zakkster/lite-utils` 1.4.1 scripts (`test/inlining-budget-diff.test.js`, `test/bytecode-budget.test.js`, `test/lite-utils.test.js` (deopt-diff), `test/lite-utils-new-tools.test.js`), the resolver / wrapper fail-closed rows (`test/lite-utils.test.js`); the `import-audit` gate: `Arena.js` must read CLEAN, the first gate on the `sideEffects: false` claim (within import-audit's G / H / E / L / M / P records, accidental side effects only; not detected: lite-utils llms.txt Known limits #182) (DETERMINISTIC; must-fail controls: a side-effecting fixture and an `Arena.js` copy with an appended global both read DIRTY; node 24 / 26 / 27 only); rows that spawn a lite-utils script skip with a named reason on node < 22 (pin / teeth / resolver / stub rows always run), and the import-audit live and must-fail rows skip on node majors other than 24 / 26 / 27; hot-method bytecode-length pins on node v26.8.2 and the joinN <= 460 B ceiling |
 | Zero-allocation guarantee | 100k spawn/despawn → < 1 MB heap (requires `--expose-gc`) |
 
-Two zero-allocation cases require `--expose-gc`; without it they skip (`npm test` (`node --test test/*.test.js`) -> `662 passed, 2 skipped`, or `664 passed` under `node --expose-gc --test test/*.test.js`, both on node v26.8.2, 2026-12-06; other node versions also skip the 6 version-pinned bytecode rows, node majors other than 24 / 26 / 27 the import-audit live and must-fail rows, and node < 22 every row that spawns a lite-utils script). Suitable for CI.
+Two zero-allocation cases require `--expose-gc`; without it they skip (`npm test` (`node --test test/*.test.js`) -> `697 passed, 2 skipped`, or `699 passed` under `node --expose-gc --test test/*.test.js`, both on node v26.8.2, 2026-12-06; other node versions also skip the 6 version-pinned bytecode rows, node majors other than 24 / 26 / 27 the import-audit live and must-fail rows, and node < 22 every row that spawns a lite-utils script). Suitable for CI.
 
 ### 2. Torture gate — "does zero-GC actually hold under stress?"
 
@@ -658,7 +663,7 @@ A 50,000-particle gravity simulation. Drag to move the gravity well; observe con
 
 | Command | What it does |
 |---|---|
-| `npm test` | Run the unit suite (664 cases: 662 pass, 2 skipped without `--expose-gc`; `npm test` on node v26.8.2, 2026-12-06) under `node --test` |
+| `npm test` | Run the unit suite (699 cases: 697 pass, 2 skipped without `--expose-gc`; `npm test` on node v26.8.2, 2026-12-06) under `node --test` |
 | `npm run test:watch` | Re-run on save |
 | `npm run torture` | Run the zero-GC torture gate (`node --expose-gc test/torture.mjs`) |
 | `npm run bench` | Run the Node benchmark, write `bench/bench-results.json` |
