@@ -1,37 +1,59 @@
 /**
- * @zakkster/lite-arena -- bench/bytecode-budget.sh gate (decision M-30). The script is vendored from LiteUtils
- * (51cc7a6 root copy, sha256/8 c3dc7772), byte-identical to lite-signal's bench copy; groups (a)-(c) are
- * lite-signal test/106 adapted (async spawns, rows run concurrently: one --self-test takes ~12 s).
- * (a) the script's own --self-test (canned text + a fake node; no V8 bytecode spawn);
- * (b) must-fail script mutants (each patched copy must turn the self-test red);
+ * @zakkster/lite-arena -- bytecode-budget.sh gate (decisions M-30, M-73). The script is the one of the
+ * exact-pinned devDependency @zakkster/lite-utils 1.4.1 (M-79), located by test/tools/lite-utils.mjs
+ * (<root>/node_modules/@zakkster/lite-utils only, name and EXACT version checked). A failed lookup turns
+ * every row here red with its why: never a skip. Async spawns, rows run concurrently. Every row that spawns
+ * the script skips on win32 and, with a named reason, on a node older than lite-utils' engines (>= 22) via
+ * liteUtilsNodeSkip() (M-78); the pin / teeth / pure-table rows always run.
+ * (a) the 1.4.1 bytes (byte-identical to 1.0.0's): a sha256 pin, the pin's teeth (a flipped byte and an appended "\n" both miss it), and
+ *     the script's own --self-test (canned text + a fake node; no V8 bytecode spawn): exact last line and ok
+ *     count, no FAIL line;
  * (c) real report / gate runs of THIS node on a tiny driver (properties that hold on every node major; exact
  *     lengths pinned only on v26.8.2, the LiteUtils fixture census);
  * (d) the Arena gate: EXACT pins of the hot methods' bytecode lengths plus the fixed joinN ceiling (M-28: 460 B,
  *     the TurboFan single-inline limit), node v26.8.2 only. Growth is OVER until a reviewed diff raises a pin;
  *     the ceiling never moves. Must-fail rows: padded copies of Arena.js trip a pin and the ceiling.
+ * M-73 dropped group (b) (the 8 --self-test script mutants and their baseline-copy row) and the two group (c)
+ * gate mutants (gt-to-ge, version-check-off): lite-utils' own suite owns tool internals. The resolver /
+ * wrapper / run.sh fail-closed rows live in test/lite-utils.test.js.
  * Control: LITE_ARENA_PATH=/abs/path/Arena.js node --test test/bytecode-budget.test.js gates (d) on that build.
  * DETERMINISTIC tier: bytecode length is a function of the source and the node binary, not of timing.
  */
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, writeFileSync, chmodSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { liteUtilsScript, liteUtilsNodeSkip } from './tools/lite-utils.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const SCRIPT = join(ROOT, 'bench', 'bytecode-budget.sh');
+const LOOKUP = liteUtilsScript(ROOT, 'bytecode-budget.sh');
 const ARENA = process.env.LITE_ARENA_PATH || join(ROOT, 'Arena.js');
-const CHECKS = 49;   // every ok line of --self-test without --fixtures; a new check moves this literal
+// lite-utils 1.4.1 bytecode-budget.sh, 1580 lines (cmp-identical to 1.0.0's). Bump with the exact devDependency.
+const SHA256 = 'deeee04c9bfc46c7a0ec366c4e4ec4e64bbfd2a4baabf34191f58c10c4588288';
+const CHECKS = 69;   // every `ok   ` line of the 1.4.1 --self-test (no --fixtures); moves with the devDependency only
 
-const skip = process.platform === 'win32' ? 'bash script: POSIX hosts only' : false;
+const skip = (process.platform === 'win32' ? 'bash script: POSIX hosts only' : false) || liteUtilsNodeSkip();
 const PIN_NODE = 'v26.8.2';
 const pinSkip = skip || (process.version !== PIN_NODE ? `lengths pinned for node ${PIN_NODE} only, this is ${process.version}` : false);
 
+// the script's spawn env: no GIT_* and no NODE_OPTIONS
+const ENV = {};
+for (const [k, v] of Object.entries(process.env)) if (!k.startsWith('GIT_') && k !== 'NODE_OPTIONS') ENV[k] = v;
+
+function script() {
+    assert.ok(LOOKUP.ok, 'lite-utils lookup failed: ' + LOOKUP.why);
+    return LOOKUP.path;
+}
+function sha256(buf) { return createHash('sha256').update(buf).digest('hex'); }
+function pinned(buf) { return sha256(buf) === SHA256; }
+
 function run(path, args) {
     return new Promise((resolve, reject) => {
-        const child = spawn('bash', [path, ...args]);
+        const child = spawn('bash', [path, ...args], { env: ENV });
         let stdout = '', stderr = '';
         const timer = setTimeout(() => child.kill('SIGKILL'), 300000);   // hang guard only, not a budget
         timer.unref();
@@ -52,52 +74,34 @@ function patched(src, dir, file, from, to, mode) {
     if (mode) chmodSync(p, mode);
     return p;
 }
-function variant(dir, name, from, to) {
-    return patched(readFileSync(SCRIPT, 'utf8'), dir, `${name}.sh`, from, to, 0o755);
-}
 async function inTmp(prefix, fn) {
     const dir = mkdtempSync(join(tmpdir(), prefix));
     try { return await fn(dir); } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
-// ---- (a) self-test + (b) must-fail mutants of the self-test ----
-const MUTANTS = [
-    ['gt-to-ge', '(( l > max ))', '(( l >= max ))', 'gate: a length equal to the max is WITHIN'],
-    ['version-check-off', 'if [[ -n "$WANT_VER" && "$GOT_VER" != "$WANT_VER" ]]; then', 'if false; then',
-        'node version mismatch -> exit 2 before any probe'],
-    ['null-control-off', 'if [[ "$line" != "$first" ]]; then JWHY="null control', 'if false; then JWHY="null control',
-        'null control: run 2 with a changed length -> NO-VERDICT'],
-    ['worst-order-swapped', 'for a in NO-VERDICT OVER;', 'for a in OVER NO-VERDICT;', 'worst: NO-VERDICT > OVER > WITHIN'],
-    ['exact-name-to-prefix', 'want = (s == fn); n += want', 'want = (index(s, fn) == 1); n += want', 'count: exact name'],
-    ['bad-header-ignored', 'bad = n - good;', 'bad = 0;', "not followed by 'Bytecode length: N' is counted bad"],
-    ['cap-off', ' && length($3) <= 9 {', ' {', 'a length has 1..9 digits'],
-    ['fn-regex-allows-dot', "FN_RE='^[A-Za-z_$][A-Za-z0-9_$]*(", "FN_RE='^[A-Za-z_$][A-Za-z0-9_$.]*(", 'fn names: '],
-];
-
-describe('bytecode-budget --self-test', { concurrency: true }, () => {
-    test('every check passes', { skip }, async () => {
-        const r = await run(SCRIPT, ['--self-test']);
-        assert.equal(r.status, 0, r.stdout + r.stderr);
-        assert.match(r.stdout, /^self-test: all checks passed$/m);
-        assert.doesNotMatch(r.stdout, /^FAIL /m);
-        assert.equal(okCount(r.stdout), CHECKS);
+// ---- (a) the lite-utils 1.4.1 script: sha256 pin + teeth + --self-test ----
+describe('bytecode-budget.sh (lite-utils 1.4.1)', { concurrency: true }, () => {
+    test('bytes match the sha256 pin', () => {
+        const buf = readFileSync(script());
+        assert.equal(sha256(buf), SHA256, 'bump SHA256 with the exact devDependency');
     });
 
-    test('an unmodified copy outside the repo passes (baseline for the mutants)', { skip }, () => inTmp('bb-base-', async (dir) => {
-        const r = await run(variant(dir, 'baseline', '#!/usr/bin/env bash\n', '#!/usr/bin/env bash\n'), ['--self-test']);
-        assert.equal(r.status, 0, r.stdout + r.stderr);
-        assert.equal(okCount(r.stdout), CHECKS);
-    }));
+    test('the sha256 pin has teeth (a flipped byte, an appended "\\n" both miss it)', () => {
+        const buf = readFileSync(script());
+        assert.ok(pinned(buf), 'control: the unmodified bytes match');
+        const flipped = Buffer.from(buf);
+        flipped[flipped.length >> 1] ^= 0x01;
+        assert.ok(!pinned(flipped), 'a flipped byte must miss the pin');
+        assert.ok(!pinned(Buffer.concat([buf, Buffer.from('\n')])), 'an appended "\\n" must miss the pin');
+    });
 
-    for (const [name, from, to, failing] of MUTANTS) {
-        test(`MUST FAIL on mutant ${name}`, { skip }, () => inTmp(`bb-${name}-`, async (dir) => {
-            const r = await run(variant(dir, name, from, to), ['--self-test']);
-            assert.equal(r.status, 1, `mutant ${name} survived: ${r.stdout}${r.stderr}`);
-            assert.match(r.stdout, /^self-test: \d+ check\(s\) FAILED$/m);
-            assert.ok(r.stdout.split('\n').some((l) => l.startsWith('FAIL ') && l.includes(failing)),
-                `mutant ${name}: expected a FAIL line naming "${failing}"\n${r.stdout}`);
-        }));
-    }
+    test(`--self-test: exit 0, ${CHECKS} ok lines, no FAIL`, { skip }, async () => {
+        const r = await run(script(), ['--self-test']);
+        assert.equal(r.status, 0, r.stdout + r.stderr);
+        assert.equal(r.stdout.trimEnd().split('\n').pop(), `self-test: ${CHECKS} check(s) ok`, r.stdout);
+        assert.doesNotMatch(r.stdout, /^FAIL/m);
+        assert.equal(okCount(r.stdout), CHECKS);
+    });
 });
 
 // ---- (c) real runs of this node on a tiny driver ----
@@ -134,7 +138,7 @@ function gate(script, drv, max, ver = process.version) {
 
 describe('bytecode-budget real runs (tiny driver)', { concurrency: true }, () => {
     test('report: bbAdd 1 match, bbTwin 2 distinct matches, both REPORTED (exit 0)', { skip }, () => withDriver(DRIVER_SRC, async (dir, drv) => {
-        const r = await report(SCRIPT, drv);
+        const r = await report(script(), drv);
         assert.equal(r.status, 0, r.stdout + r.stderr);
         assert.match(r.stdout, /^VERDICT REPORTED$/m);
         assert.match(r.stdout, /^  bbAdd: REPORTED -- 1 match\(es\), not gated$/m);
@@ -148,54 +152,37 @@ describe('bytecode-budget real runs (tiny driver)', { concurrency: true }, () =>
 
     test(`report on node ${PIN_NODE}: exact lengths bbAdd 6, bbTwin 6,19 (LiteUtils fixture census)`, { skip: pinSkip },
         () => withDriver(DRIVER_SRC, async (dir, drv) => {
-            const r = await report(SCRIPT, drv);
+            const r = await report(script(), drv);
             assert.equal(r.status, 0, r.stdout + r.stderr);
             assert.deepEqual(lens(r.stdout, 'bbAdd').lens, [6]);
             assert.deepEqual(lens(r.stdout, 'bbTwin').lens, [6, 19]);
         }));
 
     test('gate: max = the measured length is WITHIN (exit 0), max - 1 is OVER (exit 1)', { skip }, () => withDriver(DRIVER_SRC, async (dir, drv) => {
-        const r0 = await report(SCRIPT, drv);
+        const r0 = await report(script(), drv);
         assert.equal(r0.status, 0, r0.stdout + r0.stderr);
         const L = lens(r0.stdout, 'bbAdd').lens[0], T = Math.max(...lens(r0.stdout, 'bbTwin').lens);
-        const w = await gate(SCRIPT, drv, `bbAdd=${L},bbTwin=${T}`);
+        const w = await gate(script(), drv, `bbAdd=${L},bbTwin=${T}`);
         assert.equal(w.status, 0, w.stdout + w.stderr);
         assert.match(w.stdout, /^VERDICT WITHIN$/m);
         assert.ok(w.stdout.includes(`  bbAdd: WITHIN -- every length <= max ${L}\n`), w.stdout);
         assert.ok(w.stdout.includes(`  bbTwin: WITHIN -- every length <= max ${T}\n`), w.stdout);
-        const o = await gate(SCRIPT, drv, `bbAdd=${L},bbTwin=${T - 1}`);
+        const o = await gate(script(), drv, `bbAdd=${L},bbTwin=${T - 1}`);
         assert.equal(o.status, 1, o.stdout + o.stderr);
         assert.match(o.stdout, /^VERDICT OVER$/m);
         assert.ok(o.stdout.includes(`  bbTwin: OVER -- length(s) ${T} > max ${T - 1}\n`), o.stdout);
     }));
 
     test('gate: a node-version mismatch and a never-compiled fn are NO-VERDICT (exit 2)', { skip }, () => withDriver(DRIVER_SRC, async (dir, drv) => {
-        const v = await gate(SCRIPT, drv, 'bbAdd=999', 'v0.0.0');
+        const v = await gate(script(), drv, 'bbAdd=999', 'v0.0.0');
         assert.equal(v.status, 2, v.stdout + v.stderr);
         // <bin> is the script's own absolute resolution of --node, so only its shape is pinned
         assert.ok(v.stdout.split('\n').some((l) => /^  bbAdd: NO-VERDICT -- node version mismatch: \/\S+ --version is /.test(l)
             && l.endsWith(` --version is ${process.version}, the maxima are for v0.0.0`)), v.stdout);
         assert.doesNotMatch(v.stdout, /match\(es\)/);   // refused before any probe
-        const z = await gate(SCRIPT, drv, 'bbLazy=999');
+        const z = await gate(script(), drv, 'bbLazy=999');
         assert.equal(z.status, 2, z.stdout + z.stderr);
         assert.match(z.stdout, /^  bbLazy: NO-VERDICT -- no function named 'bbLazy' in run 1 /m);
-    }));
-
-    // The real gate rows have teeth: a script mutant flips each of their verdicts.
-    test('gate MUST FAIL on mutant gt-to-ge (max = measured length reads OVER, exit 1)', { skip }, () => withDriver(DRIVER_SRC, async (dir, drv) => {
-        const r0 = await report(SCRIPT, drv);
-        assert.equal(r0.status, 0, r0.stdout + r0.stderr);
-        const L = lens(r0.stdout, 'bbAdd').lens[0];
-        const r = await gate(variant(dir, 'gt-to-ge', '(( l > max ))', '(( l >= max ))'), drv, `bbAdd=${L}`);
-        assert.equal(r.status, 1, r.stdout + r.stderr);
-        assert.match(r.stdout, /^VERDICT OVER$/m);
-    }));
-
-    test('gate MUST FAIL on mutant version-check-off (v0.0.0 maxima gate instead of NO-VERDICT)', { skip }, () => withDriver(DRIVER_SRC, async (dir, drv) => {
-        const p = variant(dir, 'version-check-off', 'if [[ -n "$WANT_VER" && "$GOT_VER" != "$WANT_VER" ]]; then', 'if false; then');
-        const r = await gate(p, drv, 'bbAdd=999', 'v0.0.0');
-        assert.equal(r.status, 0, r.stdout + r.stderr);
-        assert.match(r.stdout, /^VERDICT WITHIN$/m);
     }));
 });
 
@@ -280,7 +267,7 @@ describe('Arena bytecode gate (M-30)', { concurrency: true }, () => {
 
     test(`live Arena.js: every hot method WITHIN its exact pin on ${PIN_NODE} (HEAD pins + the 14 F2 pins)`, { skip: pinSkip },
         () => withDriver(arenaDriver(ARENA), async (dir, drv) => {
-            const r = await gate(SCRIPT, drv, maxList(ALL_PINS), PIN_NODE);
+            const r = await gate(script(), drv, maxList(ALL_PINS), PIN_NODE);
             assert.equal(r.status, 0, r.stdout + r.stderr);
             assert.match(r.stdout, /^VERDICT WITHIN$/m);
             for (const [fn, max] of Object.entries(ALL_PINS)) {
@@ -291,7 +278,7 @@ describe('Arena bytecode gate (M-30)', { concurrency: true }, () => {
 
     test(`live Arena.js: joinN WITHIN the fixed ceiling ${JOINN_CEILING} on ${PIN_NODE}`, { skip: pinSkip },
         () => withDriver(arenaDriver(ARENA, false), async (dir, drv) => {
-            const r = await gate(SCRIPT, drv, `joinN=${JOINN_CEILING}`, PIN_NODE);
+            const r = await gate(script(), drv, `joinN=${JOINN_CEILING}`, PIN_NODE);
             assert.equal(r.status, 0, r.stdout + r.stderr);
             assert.match(r.stdout, /^VERDICT WITHIN$/m);
         }));
@@ -301,7 +288,7 @@ describe('Arena bytecode gate (M-30)', { concurrency: true }, () => {
             const copy = paddedArena(dir, '    despawn(entity) {\n', 1);
             const drv = join(dir, 'driver.mjs');
             writeFileSync(drv, arenaDriver(copy));
-            const r = await gate(SCRIPT, drv, maxList(ALL_PINS), PIN_NODE);
+            const r = await gate(script(), drv, maxList(ALL_PINS), PIN_NODE);
             assert.equal(r.status, 1, r.stdout + r.stderr);
             assert.match(r.stdout, /^VERDICT OVER$/m);
             assert.match(r.stdout, new RegExp(`^ {2}despawn: OVER -- length\\(s\\) \\d+ > max ${PINS.despawn}$`, 'm'));
@@ -313,7 +300,7 @@ describe('Arena bytecode gate (M-30)', { concurrency: true }, () => {
             const copy = paddedArena(dir, 'function ixSetFlags(entity, mask) {\n', 1);
             const drv = join(dir, 'driver.mjs');
             writeFileSync(drv, arenaDriver(copy));
-            const r = await gate(SCRIPT, drv, maxList(ALL_PINS), PIN_NODE);
+            const r = await gate(script(), drv, maxList(ALL_PINS), PIN_NODE);
             assert.equal(r.status, 1, r.stdout + r.stderr);
             assert.match(r.stdout, /^VERDICT OVER$/m);
             assert.match(r.stdout, new RegExp(`^ {2}ixSetFlags: OVER -- length\\(s\\) \\d+ > max ${IX_PINS.ixSetFlags}$`, 'm'));
@@ -325,7 +312,7 @@ describe('Arena bytecode gate (M-30)', { concurrency: true }, () => {
             const copy = paddedArena(dir, '    joinN(required, excluded, reqMask, excMask, reqMaskHi, excMaskHi) {\n', 2);   // 435 -> ~481 B (expected)
             const drv = join(dir, 'driver.mjs');
             writeFileSync(drv, arenaDriver(copy, false));
-            const r = await gate(SCRIPT, drv, `joinN=${JOINN_CEILING}`, PIN_NODE);
+            const r = await gate(script(), drv, `joinN=${JOINN_CEILING}`, PIN_NODE);
             assert.equal(r.status, 1, r.stdout + r.stderr);
             assert.match(r.stdout, /^ {2}joinN: OVER -- length\(s\) \d+ > max 460$/m);
         }));

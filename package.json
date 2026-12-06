@@ -1,6 +1,6 @@
 {
   "name": "@zakkster/lite-arena",
-  "version": "1.12.1",
+  "version": "1.12.2",
   "description": "Zero-GC Entity-Component-System (ECS) memory allocator. Generational handles, SoA sparse sets, swap-and-pop. No dependencies.",
   "type": "module",
   "main": "./Arena.js",
@@ -31,12 +31,15 @@
     "inline-budget-diff": "node test/tools/lite-utils-run.mjs inlining-budget-diff.sh",
     "bytecode-budget": "node test/tools/lite-utils-run.mjs bytecode-budget.sh",
     "deopt-diff": "node test/tools/lite-utils-run.mjs deopt-diff.sh",
+    "shape-diff": "node test/tools/lite-utils-run.mjs shape-diff.sh",
+    "code-size-diff": "node test/tools/lite-utils-run.mjs code-size-diff.sh",
+    "import-audit": "node test/tools/lite-utils-run.mjs import-audit.sh",
     "verify": "npm test && npm run torture && npm run bench"
   },
   "devDependencies": {
     "@zakkster/lite-gc-profiler": "^1.11.0",
     "@zakkster/lite-leak": "^1.8.0",
-    "@zakkster/lite-utils": "1.0.0"
+    "@zakkster/lite-utils": "1.4.1"
   },
   "keywords": [
     "ecs",

@@ -596,7 +596,7 @@ Four levels of verification, depending on how deep you want to go.
 npm test
 ```
 
-Runs **626 test cases** (624 pass, 2 skipped without `--expose-gc`, on node v26.8.2, 2026-11-17; other node versions also skip the 6 version-pinned bytecode rows) under `node --test`, covering:
+Runs **664 test cases** (662 pass, 2 skipped without `--expose-gc`, on node v26.8.2, 2026-12-06; other node versions also skip the 6 version-pinned bytecode rows, node majors other than 24 / 26 / 27 the import-audit live and must-fail rows, and node < 22 every row that spawns a lite-utils script) under `node --test`, covering:
 
 | Group | What's tested |
 |---|---|
@@ -612,17 +612,17 @@ Runs **626 test cases** (624 pass, 2 skipped without `--expose-gc`, on node v26.
 | Retirement observability | `remainingCapacity()` exactness, exhaustion message names full vs. retired, `clear()` resets + revives; the most recent pre-clear handle of each slot is rejected |
 | Checked mode | stale `join()` plan throws; `idx()` on dead/non-member throws; non-32-bit-integer flag or `joinN` masks throw (a supplied `undefined` `hasFlags(Hi)` `excluded` too, `test/flags-checked.test.js` 13 tests, `test/flags-hi-checked.test.js` 14 tests); a non-int32 entity handle throws and production `despawn` canonicalizes (`test/handle-canonical.test.js`, 14 tests); `joinN` `(reqMask & excMask) !== 0` throws; a throwing checked `joinN` leaves earlier plans valid; a non-SparseSet `required` entry gets the foreign-set error; prototype `idx()` untouched |
 | Cold-path hardening (1.12.1) | registration options / buffers, rebind aliasing (M-61), `reserve()` no-op (`test/cold-paths-1121a.test.js`) |
-| Indexed flags (1.12.0) | oracle suites against a harness row scan (`test/flags-indexed.test.js`, `test/flags-indexed-hi.test.js`, `test/flags-indexed-checked.test.js`); the walk, error texts and M-52 `prev` contract; the new-space allocation gate (`test/flags-indexed-alloc.test.js`: scavenge COUNTS at a pinned 1 MiB semi-space, every lane <= noop + 1 Scavenge, a byte-delta lane and a reserve-retention check); the `joinN` hint (`test/joinN-hint.test.js`); qa boundary matrices (`test/f2-qa-boundary.test.js`, `test/f2-qa-scan-fullcap.test.js`) |
+| Indexed flags (1.12.0) | oracle suites against a harness row scan (`test/flags-indexed.test.js`, `test/flags-indexed-hi.test.js`, `test/flags-indexed-checked.test.js`); the walk, error texts and M-52 `prev` contract; the new-space allocation gate (`test/flags-indexed-alloc.test.js`: scavenge COUNTS at a pinned 1 MiB semi-space, every lane <= noop + 1 Scavenge, a byte-delta lane and a reserve-retention check); the A5 arrayBuffers retention rows run each in a dedicated `node --expose-gc` child (`test/fixtures/a5-retention-child.mjs`), with an exact 0 delta, an exact +65536 retention control and exact sinks (DETERMINISTIC; a RETENTION gate, not an allocation gate); the `joinN` hint (`test/joinN-hint.test.js`); qa boundary matrices (`test/f2-qa-boundary.test.js`, `test/f2-qa-scan-fullcap.test.js`) |
 | Entity flags | register / set / clear / has semantics, 32nd-bit mask, dead handles (`test/flags.test.js`); checked-mode mask validation (`test/flags-checked.test.js`); mask converted before the alive check, re-entrant register (`test/flags-m33.test.js`, 17 tests); qa boundary suite (`test/flags-hi-qa.test.js`, 16 tests) |
 | `remove()` allocation | scavenge-count gate per 500,000 swapping removes: 1-col, 4-col and tag sets <= noop + 1, must-fail control (`test/remove-alloc.test.js`) |
 | `remove()` parity | a seeded 7,000-op trace (reserve, transfer-while-detached, rebind, caller-backed) hashes to the sha256 pinned on e675a64 and matches a plain-JS model (`test/remove-parity.test.js`) |
 | `rebind()` atomicity | each supplied buffer is read once, so a getter cannot hand in a bad buffer after validation (`test/rebind-atomic.test.js`); a bad buffer in a multi-field rebind re-points nothing (`test/Arena.test.js:1861`); a buffer already used by another field of the set is rejected (M-61, `test/cold-paths-1121a.test.js`) |
 | Iteration patterns | dense scan covers every member exactly once |
 | Randomized churn | 1000 random ops vs. Set/Map oracle |
-| Tooling gates | the sha256 pins + `--self-test` smoke of the exact-pinned `@zakkster/lite-utils` 1.0.0 scripts (`test/inlining-budget-diff.test.js`, `test/bytecode-budget.test.js`, `test/lite-utils.test.js`), the resolver / wrapper fail-closed rows (`test/lite-utils.test.js`); hot-method bytecode-length pins on node v26.8.2 and the joinN <= 460 B ceiling |
+| Tooling gates | the sha256 pins + `--self-test` smoke of the exact-pinned `@zakkster/lite-utils` 1.4.1 scripts (`test/inlining-budget-diff.test.js`, `test/bytecode-budget.test.js`, `test/lite-utils.test.js` (deopt-diff), `test/lite-utils-new-tools.test.js`), the resolver / wrapper fail-closed rows (`test/lite-utils.test.js`); the `import-audit` gate: `Arena.js` must read CLEAN, the first gate on the `sideEffects: false` claim (within import-audit's G / H / E / L / M / P records, accidental side effects only; not detected: lite-utils llms.txt Known limits #182) (DETERMINISTIC; must-fail controls: a side-effecting fixture and an `Arena.js` copy with an appended global both read DIRTY; node 24 / 26 / 27 only); rows that spawn a lite-utils script skip with a named reason on node < 22 (pin / teeth / resolver / stub rows always run), and the import-audit live and must-fail rows skip on node majors other than 24 / 26 / 27; hot-method bytecode-length pins on node v26.8.2 and the joinN <= 460 B ceiling |
 | Zero-allocation guarantee | 100k spawn/despawn → < 1 MB heap (requires `--expose-gc`) |
 
-Two zero-allocation cases require `--expose-gc`; without it they skip (`npm test` (`node --test test/*.test.js`) -> `624 passed, 2 skipped`, or `626 passed` under `node --expose-gc --test test/*.test.js`, both on node v26.8.2, 2026-11-17; other node versions also skip the 6 version-pinned bytecode rows). Suitable for CI.
+Two zero-allocation cases require `--expose-gc`; without it they skip (`npm test` (`node --test test/*.test.js`) -> `662 passed, 2 skipped`, or `664 passed` under `node --expose-gc --test test/*.test.js`, both on node v26.8.2, 2026-12-06; other node versions also skip the 6 version-pinned bytecode rows, node majors other than 24 / 26 / 27 the import-audit live and must-fail rows, and node < 22 every row that spawns a lite-utils script). Suitable for CI.
 
 ### 2. Torture gate — "does zero-GC actually hold under stress?"
 
@@ -658,14 +658,17 @@ A 50,000-particle gravity simulation. Drag to move the gravity well; observe con
 
 | Command | What it does |
 |---|---|
-| `npm test` | Run the unit suite (626 cases: 624 pass, 2 skipped without `--expose-gc`; `npm test` on node v26.8.2, 2026-11-17) under `node --test` |
+| `npm test` | Run the unit suite (664 cases: 662 pass, 2 skipped without `--expose-gc`; `npm test` on node v26.8.2, 2026-12-06) under `node --test` |
 | `npm run test:watch` | Re-run on save |
 | `npm run torture` | Run the zero-GC torture gate (`node --expose-gc test/torture.mjs`) |
 | `npm run bench` | Run the Node benchmark, write `bench/bench-results.json` |
 | `npm run inline -- BEFORE.js` | TurboFan + Maglev inlining A/B of a frozen `Arena.js` vs the live one (`--control` = must-fail run); exit 0 SAME / 1 DIFF / 2 NO-VERDICT. A decision diff, not part of `npm test` |
-| `npm run inline-budget-diff` | The V8 inlining-diff tool itself, from the exact-pinned devDependency `@zakkster/lite-utils` 1.0.0 via `test/tools/lite-utils-run.mjs` (`-- --self-test` is gated in `npm test`) |
-| `npm run bytecode-budget` | The V8 bytecode-length report / gate tool from `@zakkster/lite-utils` 1.0.0 (exact devDependency, via `test/tools/lite-utils-run.mjs`); `npm test` gates its `--self-test` and pins the hot methods' bytecode lengths on node v26.8.2 (joinN <= 460 B) |
-| `npm run deopt-diff` | The lite-utils 1.0.0 deopt-records diff of named functions, before vs after driver (`-- --self-test` is gated in `npm test`; no Arena runner yet) |
+| `npm run inline-budget-diff` | The V8 inlining-diff tool itself, from the exact-pinned devDependency `@zakkster/lite-utils` 1.4.1 via `test/tools/lite-utils-run.mjs` (`-- --self-test` is gated in `npm test`) |
+| `npm run bytecode-budget` | The V8 bytecode-length report / gate tool from `@zakkster/lite-utils` 1.4.1 (exact devDependency, via `test/tools/lite-utils-run.mjs`); `npm test` gates its `--self-test` and pins the hot methods' bytecode lengths on node v26.8.2 (joinN <= 460 B) |
+| `npm run deopt-diff` | The lite-utils 1.4.1 deopt-records diff of named functions, before vs after driver (`-- --self-test` is gated in `npm test`; no Arena runner yet) |
+| `npm run shape-diff` | The lite-utils 1.4.1 V8 shape / elements-kind / field-generalization diff, before vs after driver, via `test/tools/lite-utils-run.mjs` (`-- --self-test` is gated in `npm test`; no Arena runner yet) |
+| `npm run code-size-diff` | The lite-utils 1.4.1 compiled native code-size diff of named functions per V8 tier, before vs after driver, via `test/tools/lite-utils-run.mjs` (`-- --self-test` is gated in `npm test`; no Arena runner yet) |
+| `npm run import-audit` | The lite-utils 1.4.1 `sideEffects: false` audit of a module on import, via `test/tools/lite-utils-run.mjs`; `npm test` runs it on `Arena.js` and requires CLEAN (within import-audit's G / H / E / L / M / P records, accidental side effects only; not detected: lite-utils llms.txt Known limits #182) (node 24 / 26 / 27 only) |
 | `npm run verify` | `npm test && npm run torture && npm run bench` — the full CI-style check |
 
 ---

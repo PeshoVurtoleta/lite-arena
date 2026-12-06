@@ -5,22 +5,51 @@ All notable changes to `@zakkster/lite-arena` are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.12.2] - 2026-12-06
+
+1.12.2 test / tooling patch: no runtime change (Arena.js, Arena.d.ts, llms.txt unchanged); README test counts and
+tooling rows.
 
 ### Tests / tooling
 - The vendored `bench/inlining-budget-diff.sh` and `bench/bytecode-budget.sh` are deleted; the V8 tools now come from
-  the exact-pinned devDependency `@zakkster/lite-utils` 1.0.0 (`dependencies` stays empty), reached through
-  `test/tools/lite-utils.mjs` (resolver, fails closed on name / version) and `test/tools/lite-utils-run.mjs`
-  (wrapper with a script allowlist; lookup failure, unknown script, signal or odd exit -> exit 2 NO-VERDICT). The
-  deopt-diff pin / `--self-test` rows in `test/lite-utils.test.js` read the installed path directly.
+  the exact-pinned devDependency `@zakkster/lite-utils` 1.4.1 (`dependencies` stays empty), reached through
+  `test/tools/lite-utils.mjs` (resolver, fails closed on name / version) and `test/tools/lite-utils-run.mjs` (wrapper
+  with a script allowlist; lookup failure, unknown script, signal or odd exit -> exit 2 NO-VERDICT). The deopt-diff
+  pin / `--self-test` rows in `test/lite-utils.test.js` read the installed path directly.
 - npm scripts `inline-budget-diff` and `bytecode-budget` go through the wrapper; new `deopt-diff` (M-74: deopt-records
-  diff of named functions; its `--self-test` is gated, no Arena runner yet). `bench/inline/run.sh` and
-  `bench/f2/inline-indexed/run.sh` resolve the tool through the wrapper and need a fresh `--out` (DIR/diff must be new or empty).
+  diff of named functions; its `--self-test` is gated, no Arena runner yet). `bytecode-budget.sh` bytes are identical
+  to lite-utils 1.0.0; `inlining-budget-diff.sh` (1.3.2 Maglev-probe fix) and `deopt-diff.sh` are re-pinned (M-79).
+  `bench/inline/run.sh` and `bench/f2/inline-indexed/run.sh` resolve the tool through the wrapper and need a fresh
+  `--out` (DIR/diff must be new or empty).
 - New `test/lite-utils.test.js` (package pin, resolver and wrapper fail-closed rows, process-group hygiene, run.sh
   refusals, deopt-diff pin + `--self-test`); the script sha256 pins + `--self-test` smoke stay in the two tool tests.
 - M-73: the 12 + 8 script-mutant rows and the gate mutants are dropped; lite-utils' own suite owns the tool internals.
-  The Arena bytecode PINS / IX_PINS gate and its must-fail rows are unchanged (1.0.0 output is byte-identical on every gated line).
-- Test counts: 626 tests (624 pass, 2 skipped without `--expose-gc`, node v26.8.2).
+  The Arena bytecode PINS / IX_PINS gate and its must-fail rows are unchanged (despawn 222, joinN 435 <= 460).
+  Recorded observation (STATISTICAL, not gated): the `bench/inline` runners' turbo / maglev verdicts were identical
+  under lite-utils 1.0.0 and 1.4.1 on node v26.8.2 (one run per runner and mode, 2026-12-06).
+- New npm scripts `shape-diff`, `code-size-diff` and `import-audit` via `test/tools/lite-utils-run.mjs` (M-80), each
+  with a sha256 pin + `--self-test` smoke in `npm test` (`test/lite-utils-new-tools.test.js`). `shape-diff` /
+  `code-size-diff` have no Arena runner yet (like `deopt-diff`).
+- New gate: `import-audit` audits `Arena.js` in `npm test` and must read CLEAN -- the first gate on `package.json`'s
+  `sideEffects: false` claim (within import-audit's G / H / E / L / M / P records, accidental side effects only; not
+  detected: lite-utils llms.txt Known limits #182) (DETERMINISTIC, import-audit's own tier). Must-fail controls: a
+  side-effecting fixture and an `Arena.js` copy with an appended global both read DIRTY. Runs on node 24 / 26 / 27
+  only.
+- M-78: the rows that spawn a lite-utils script skip with a named reason on node < 22 (pin / teeth / resolver / stub
+  rows always run); the import-audit live and must-fail rows skip on node majors other than 24 / 26 / 27.
+- Declined: `alloc-per-op` (M-81; the arena B/op lanes gate allocation) and `allocation-diff` (M-76); `ic-diff` is not
+  wired (M-75; superseded by M-80: the shape-diff driver design).
+- M-82 / M-83 / M-84: the maintainer's full gate run (2026-12-06, node v26.8.2, gate-20261206T040120Z.log) went red on
+  one pre-existing row, `test/flags-indexed-hi.test.js` A5 (Hi): arrayBuffers retention delta -370816, expected 0 (the
+  row passed earlier the same day). The cause is unexplained (GC sweeper and runner stdout pipe probed, neither
+  reproduced). The four A5 retention rows (word 0 and Hi, each with a 65536-byte retention control) now run each in a
+  `node --expose-gc` child (`test/fixtures/a5-retention-child.mjs`, started by `runA5Child` in
+  `test/tools/a5-settle.mjs`); the parent fails closed on a malformed result and asserts delta exactly 0 (control
+  exactly +65536) and the exact sinks (186145 word 0, 896683 Hi) (DETERMINISTIC; still a RETENTION gate only, M-50).
+- Test counts: 664 tests (662 pass, 2 skipped without `--expose-gc`, node v26.8.2, 2026-12-06); +34 rows in the tool
+  test files, +4 rows in the two A5 files: the A5 rows moved into the child; the new rows are 2 retention controls
+  (word 0, Hi; in the child) and 2 in-process settle fail-closed controls (word 0, Hi: one gc call per read (count
+  only, order not enforced), throws when reads never repeat, throws when gc is missing).
 
 ## [1.12.1] - 2026-11-17
 

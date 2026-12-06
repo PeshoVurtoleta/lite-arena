@@ -1,30 +1,49 @@
 /**
- * @zakkster/lite-arena -- bench/inlining-budget-diff.sh --self-test gate (decision M-29).
- * The script is vendored from LiteUtils (7f0ba7b, sha256/8 740da13b), the same copy lite-signal gates in
- * its test/94. No V8 spawn here: every self-test sub-run passes --node false or a fake node. The real
- * before / after trace runs (bench/inline/run.sh) are STATISTICAL verdict / REPORTED budget and never run
- * in npm test. The must-fail rows prove the self-test has teeth: each mutant of the script must turn it
- * red on its named check. (The --before / Watch.js refusal rows exercise the script's lite-signal file
- * mode; Arena uses driver mode, but they still gate the vendored copy.)
- * Mutants run concurrently: each self-test takes ~3 s.
+ * @zakkster/lite-arena -- inlining-budget-diff.sh gate (decisions M-29, M-73). The script is the one of the
+ * exact-pinned devDependency @zakkster/lite-utils 1.4.1 (M-79), located by test/tools/lite-utils.mjs
+ * (<root>/node_modules/@zakkster/lite-utils only, name and EXACT version checked). A failed lookup turns
+ * every row here red with its why: never a skip. The one row that spawns the script skips on win32 and, with
+ * a named reason, on a node older than lite-utils' engines (>= 22) via liteUtilsNodeSkip() (M-78).
+ * Rows: a sha256 pin of the 1.4.1 bytes, the pin's teeth (a flipped byte and an appended "\n" both miss it),
+ * and the script's own --self-test (exact last line and ok count, no FAIL line). No V8 spawn: every self-test
+ * sub-run passes --node false or a fake node. The real before / after trace runs (bench/inline/run.sh) are
+ * STATISTICAL verdict / REPORTED budget and never run in npm test.
+ * M-73 dropped the 12 tool-internals script mutants and their baseline-copy row (lite-utils' own suite owns
+ * them). The resolver / wrapper / run.sh fail-closed rows live in test/lite-utils.test.js.
  */
-import { test, describe } from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync, chmodSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { liteUtilsScript, liteUtilsNodeSkip } from './tools/lite-utils.mjs';
 
-const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'bench', 'inlining-budget-diff.sh');
-const CHECKS = 43;   // every `check` call in self_test(); a new check moves this literal
-const skip = process.platform === 'win32' ? 'bash script: POSIX hosts only' : false;
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const LOOKUP = liteUtilsScript(ROOT, 'inlining-budget-diff.sh');
+// lite-utils 1.4.1 inlining-budget-diff.sh, 1887 lines. Bump with the exact devDependency.
+const SHA256 = '085e4f6b589f52f9b574083695207a1931989554cd2f2c98310f1a31b004957a';
+const LINES = 1887;
+const CHECKS = 113;   // every `ok   ` line of the 1.4.1 --self-test; moves with the devDependency only
+const skip = (process.platform === 'win32' ? 'bash script: POSIX hosts only' : false) || liteUtilsNodeSkip();
+
+// the script's spawn env: no GIT_* (the script refuses them in its ref / file modes) and no NODE_OPTIONS
+const ENV = {};
+for (const [k, v] of Object.entries(process.env)) if (!k.startsWith('GIT_') && k !== 'NODE_OPTIONS') ENV[k] = v;
+
+function script() {
+    assert.ok(LOOKUP.ok, 'lite-utils lookup failed: ' + LOOKUP.why);
+    return LOOKUP.path;
+}
+function sha256(buf) { return createHash('sha256').update(buf).digest('hex'); }
+function pinned(buf) { return sha256(buf) === SHA256; }
 
 function selfTest(path) {
     return new Promise((resolve, reject) => {
-        const child = spawn('bash', [path, '--self-test']);
+        const child = spawn('bash', [path, '--self-test'], { env: ENV });
         let stdout = '', stderr = '';
-        const timer = setTimeout(() => child.kill('SIGKILL'), 60000);
+        const timer = setTimeout(() => child.kill('SIGKILL'), 300000);   // hang guard only, not a budget
         timer.unref();
         child.stdout.setEncoding('utf8').on('data', (d) => { stdout += d; });
         child.stderr.setEncoding('utf8').on('data', (d) => { stderr += d; });
@@ -34,81 +53,25 @@ function selfTest(path) {
 }
 function okCount(out) { return (out.match(/^ok {3}/gm) || []).length; }
 
-// A copy of the script in a temp dir, with ONE exact edit (must match exactly once, else the row is invalid).
-function variant(dir, name, from, to) {
-    const src = readFileSync(SCRIPT, 'utf8');
-    const n = src.split(from).length - 1;
-    assert.equal(n, 1, `mutant ${name}: anchor must match exactly once, matched ${n}`);
-    const p = join(dir, `${name}.sh`);
-    writeFileSync(p, src.replace(from, () => to));
-    chmodSync(p, 0o755);
-    return p;
-}
+test(`inlining-budget-diff.sh: lite-utils 1.4.1 bytes match the sha256 pin (${LINES} lines)`, () => {
+    const buf = readFileSync(script());
+    assert.equal(sha256(buf), SHA256, 'bump SHA256 with the exact devDependency');
+    assert.equal(buf.toString('latin1').split('\n').length - 1, LINES);
+});
 
-test('inlining-budget-diff --self-test: every check passes', { skip }, async () => {
-    const r = await selfTest(SCRIPT);
+test('inlining-budget-diff.sh: the sha256 pin has teeth (a flipped byte, an appended "\\n" both miss it)', () => {
+    const buf = readFileSync(script());
+    assert.ok(pinned(buf), 'control: the unmodified bytes match');
+    const flipped = Buffer.from(buf);
+    flipped[flipped.length >> 1] ^= 0x01;
+    assert.ok(!pinned(flipped), 'a flipped byte must miss the pin');
+    assert.ok(!pinned(Buffer.concat([buf, Buffer.from('\n')])), 'an appended "\\n" must miss the pin');
+});
+
+test(`inlining-budget-diff.sh --self-test: exit 0, ${CHECKS} ok lines, no FAIL`, { skip }, async () => {
+    const r = await selfTest(script());
     assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.match(r.stdout, /^self-test: all checks passed$/m);
-    assert.doesNotMatch(r.stdout, /^FAIL /m);
+    assert.equal(r.stdout.trimEnd().split('\n').pop(), `self-test: ${CHECKS} check(s) ok`, r.stdout);
+    assert.doesNotMatch(r.stdout, /^FAIL/m);
     assert.equal(okCount(r.stdout), CHECKS);
-});
-
-test('inlining-budget-diff --self-test: an unmodified copy outside the repo passes (baseline for the mutants)', { skip }, async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'ibd-base-'));
-    try {
-        const r = await selfTest(variant(dir, 'baseline', '#!/usr/bin/env bash\n', '#!/usr/bin/env bash\n'));
-        assert.equal(r.status, 0, r.stdout + r.stderr);
-        assert.equal(okCount(r.stdout), CHECKS);
-    } finally { rmSync(dir, { recursive: true, force: true }); }
-});
-
-const MUTANTS = [
-    ['multiset-sort-u', 'multiset() { sort | uniq -c; }', 'multiset() { sort -u; }',
-        'multiset keeps call-site multiplicity'],
-    ['budget-double-compare', 'used + int((z + e) * scale) > L', 'used + (z + e) * scale > L',
-        'reserve compare truncates like V8'],
-    // (TurboFan keeps no frequency in its decision lines, so dropping that gsub is an equivalent mutant;
-    // dropping the address gsub is not: the canned before / after runs differ in every address.)
-    ['no-turbo-address-normalize', 'gsub(/0x[0-9a-fA-F]+/, "0x", l); gsub(/#[0-9]+/, "#N", l)', 'gsub(/#[0-9]+/, "#N", l)',
-        'turbo: addresses / ids / frequencies'],
-    // (the tracked --before row stays green here: the tracked Watch.js beside it is refused instead)
-    ['no-live-refusal', '  refuse_live "$BEFORE_FILE" "--before"\n', '',
-        'a hard link to the live tracked file is refused (cwd in the repo)'],
-    ['no-exit-trap', /^trap 'rc=\$\?;.*' EXIT\n/m, '',
-        'an unexpected failure exits 2, never 1'],
-    ['no-watch-refusal', 'if [[ -f "$(dirname "$BEFORE_FILE")/Watch.js" ]]; then refuse_live', 'if false; then refuse_live',
-        'a symlinked Watch.js beside --before is refused'],
-    ['trap-ignores-final', '[[ -z $FINAL && $rc -ne 0', '[[ $rc -ne 0',
-        'a real DIFF exits 1'],
-    ['no-final-before-verdict', 'FINAL=1\ncase "$VERDICT"', 'case "$VERDICT"',
-        'a real DIFF exits 1'],
-    ['no-after-top', '    [[ -n "$AFTER_FILE" ]] && git -C "$(dirname "$AFTER_FILE")" rev-parse --show-toplevel 2>/dev/null || true\n', '',
-        'a hard link found through the --after repo is refused'],
-    ['rel-link-unresolved', '*) p="$(dirname "$p")/$l" ;;', '*) p="$l" ;;', 'a symlink to the live tracked file is refused'],
-    ['ok-label', 'if (used + 0 == peak[sd, u] + 0) chk = "ok"', 'if (used + 0 == peak[sd, u] + 0) chk = "okX"',
-        'budget model: equal -> ok'],
-    ['no-mismatch-note', 'if grep -q \'MISMATCH\' "$OUT/budget.$tier.tsv"; then', 'if false; then',
-        'a budget-model MISMATCH prints a NOTE'],
-];
-
-describe('inlining-budget-diff --self-test MUST FAIL on each mutant', { concurrency: true }, () => {
-    for (const [name, from, to, failing] of MUTANTS) {
-        test(`mutant ${name}`, { skip }, async () => {
-            const dir = mkdtempSync(join(tmpdir(), `ibd-${name}-`));
-            try {
-                let anchor = from;
-                if (from instanceof RegExp) {
-                    const m = readFileSync(SCRIPT, 'utf8').match(new RegExp(from.source, 'gm'));
-                    assert.equal(m && m.length, 1, `mutant ${name}: regex anchor must match exactly once`);
-                    anchor = m[0];
-                }
-                const r = await selfTest(variant(dir, name, anchor, to));
-                // red = exit 1, or 2 when the mutant breaks the planned-exit path itself (trap-ignores-final)
-                assert.ok(r.status === 1 || r.status === 2, `mutant ${name} survived: ${r.stdout}${r.stderr}`);
-                assert.match(r.stdout, /^self-test: \d+ check\(s\) FAILED$/m);
-                assert.ok(r.stdout.split('\n').some((l) => l.startsWith('FAIL ') && l.includes(failing)),
-                    `mutant ${name}: expected a FAIL line naming "${failing}"\n${r.stdout}`);
-            } finally { rmSync(dir, { recursive: true, force: true }); }
-        });
-    }
 });

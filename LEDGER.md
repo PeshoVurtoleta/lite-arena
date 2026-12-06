@@ -13,7 +13,7 @@ STATISTICAL / REPORTED / PRELIMINARY / NOMINAL); numbers are copied from the sou
 recomputed. This file is not shipped (not in `package.json` `files[]`).
 
 Numbering note: #1-#5 are the inlining / bytecode-budget family (section A), #6-#11 the
-fail-closed semantics family (B), #12-#15 the allocation-gate family (C), #16-#22 and #35 the
+fail-closed semantics family (B), #12-#15 the allocation-gate family (C), #16-#22, #35 and #36 the
 measurement and harness family (D), #23 the docs-drift family (E), #24-#34 the 2026-11-06
 audit family (F). The audit's 15 distinct findings (O-1..O-10, F-1..F-8, with O-5 = F-2,
 O-10 = F-3, O-7 ~ F-5) are all CONFIRMED by both auditors; triage rulings are M-56..M-67.
@@ -41,13 +41,13 @@ proof.
    build, or that measures retention when it is titled allocation, or that cannot see a
    once-per-N allocation, is not a gate. Every gate gets a must-fail control and a
    revert-check; a parity gate's revert-check is a live-build mutant. *(#13, #14, #15,
-   #20, #31, #34, #35)*
+   #20, #31, #34, #35, #36)*
 6. **A control that fails voids the harness, not just the row.** An A/A control that reads
    1.76x in 11/11 rounds means no row of that harness is trusted. Identical `new Function`
    sources share V8 feedback; give each config unique source. *(#16, #17)*
 7. **Every claim has one verification tier, and a claim with no tier is unproven.** Timing
    is REPORTED only in this package (no statistical host); counts and bytecode lengths are
-   DETERMINISTIC and gated; docs word measurements as measurements. *(#18, #23, #30, #31)*
+   DETERMINISTIC and gated; docs word measurements as measurements. *(#18, #23, #30, #31, #36)*
 8. **Settled behavior still needs true docs; a test must not depend on gitignored paths.**
    A ruling that keeps an edge (clear() re-opens the ABA window, re-entrant masks are
    unsupported) obliges the README / d.ts / llms.txt to say so; and no `npm test` file may
@@ -77,6 +77,8 @@ evidence `.handoff/evidence/inline-trial/report-null.txt` and `report-mutant.txt
 fb8bebb.
 **Update 2026-11-17 (M-73):** the vendored `inlining-budget-diff.sh` was replaced by the exact-pinned
 `@zakkster/lite-utils` 1.0.0; `bench/inline/run.sh` resolves it through `test/tools/lite-utils-run.mjs`.
+**Update 2026-12-06 (M-79):** lite-utils 1.4.1; inline verdicts identical under 1.0.0 and 1.4.1 on node v26.8.2 (one run per runner and mode;
+STATISTICAL, recorded, not gated; evidence `.handoff/evidence/burstA/`).
 
 ### #2 -- Checked-plan construction moves out of joinN
 
@@ -108,6 +110,7 @@ commit 1498014.
 **Update 2026-11-17 (M-73):** the vendored `bytecode-budget.sh` was replaced by the exact-pinned
 `@zakkster/lite-utils` 1.0.0; the pins are unchanged (1.0.0 output is byte-identical on every gated line, evidence
 `.handoff/evidence/lite-utils/golden/`).
+**Update 2026-12-06 (M-79):** lite-utils 1.4.1; `bytecode-budget.sh` bytes unchanged; pins unchanged.
 
 ### #4 -- The joinN driver hint lives in a cold helper that reads r.reqMask itself
 
@@ -380,6 +383,26 @@ a nonexistent path (`../x`) was green because the path did not exist (survived: 
 **Outcome.** The cleanup row waits on `exit` and spawns a TERM-ignoring grandchild, so only a group kill plus reap
 turns it green; the refusal row targets an existing path so only the guard can refuse it.
 **Source:** `.handoff/evidence/lite-utils/review-r1.txt` B-1, B-2 (r2 APPROVED, `test/lite-utils.test.js` 938638cf); M-73.
+
+### #36 -- A process-wide counter read in-process is not a DETERMINISTIC measurement; a control that never fails on the old code or on a no-gc mutant is a regression row
+
+**Tried / broke.** The maintainer's full gate run (2026-12-06, node v26.8.2, gate-20261206T040120Z.log) went red on
+one pre-existing row, `test/flags-indexed-hi.test.js` A5 (Hi): arrayBuffers retention delta -370816, expected 0. The
+row passed earlier the same day. A negative delta is a release inside the window, not retention. The cause is
+unexplained; two hypotheses did not reproduce: the GC sweeper (old two-equal-reads settle: 0 nonzero in 30 runs + 400
+probe trials) and the `node --test` runner stdout pipe (71,919 B of pending writes did not move arrayBuffers; 137,777 B
+before / during / after; REPORTED probe counts, settle-probe.md, the 400 trials and the stdout-path run on a PRELIMINARY host).
+**Mechanism.** A process-wide counter (`process.memoryUsage().arrayBuffers`) read in-process can move for reasons
+outside the code under test. A DETERMINISTIC row needs a measurement nothing else shares, so it is isolated in its own
+process. A control that never fails on the old code is a regression row, not a must-fail control: the release-control
+rows were green on the old settle and on a settle that never calls gc, and were dropped.
+**Outcome.** The four A5 retention rows (DETERMINISTIC; still a RETENTION gate only, M-50 / #13) run each in a dedicated `node --expose-gc` child (`test/fixtures/a5-retention-child.mjs`,
+`runA5Child` in `test/tools/a5-settle.mjs`): one JSON line, parent fails closed on any malformed result, exact delta 0
+(control exactly +65536), exact sinks 186145 word 0 / 896683 Hi. Settle: gc + 5 ms timer before every read, 4 consecutive identical
+reads, throws after 200 reads; an in-process control checks one gc call per read, a throw when reads never repeat and a
+throw when gc is missing. The stdio-drain settle stays OUT (M-83): it fixes counted user Buffers held by pending writes (k4 3 / 400 nonzero vs drain 0 / 400, REPORTED), but no A5 file writes to stdout and the runner's own pending results are not counted.
+**Source:** M-82, M-83, M-84; `.handoff/evidence/burstA2/settle-probe.md`; gate-20261206T040120Z.log; review r1 REJECTED
+(B1 LITERAL, B2 DESIGN) -> r2 APPROVED.
 
 ---
 

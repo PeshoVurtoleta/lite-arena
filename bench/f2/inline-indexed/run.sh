@@ -12,12 +12,12 @@
 #                  (the DIFF exit); anything else prints CONTROL FAILED and exits 2.
 # --runs N         runs per side per tier (default 3; run 1 vs runs 2..N is the null control).
 # --out DIR        artifact dir (default: a new mktemp -d $TMPDIR/arena-inline-ix-XXXXXX). DIR/diff must be new or
-#                  empty: lite-utils 1.0.0 refuses a reused one (exit 2), so a rerun needs a fresh --out.
+#                  empty: lite-utils 1.4.1 refuses a reused one (exit 2), so a rerun needs a fresh --out.
 #
 # Both sides run bench/f2/inline-indexed/workload.mjs (indexed word 0 + Hi arena, small hot user functions,
 # each target >= 10^5 calls) through inlining-budget-diff.sh of the exact-pinned devDependency
-# @zakkster/lite-utils 1.0.0 (M-73), located by `node test/tools/lite-utils-run.mjs --path inlining-budget-diff.sh`
-# (a missing, misnamed or non-1.0.0 copy exits 2), on the 16 targets below: the 14 F2
+# @zakkster/lite-utils 1.4.1 (M-73), located by `node test/tools/lite-utils-run.mjs --path inlining-budget-diff.sh`
+# (a missing, misnamed or non-1.4.1 copy exits 2), on the 16 targets below: the 14 F2
 # exact-pin names of test/bytecode-budget.test.js (IX_PINS) + joinN + pickFlagDriver. Before tracing, both
 # builds must return the same workload sink, else exit 2 (not an inlining comparison).
 # After the tool: a table of all 16 functions (AFTER bytecode length; Maglev single-inline < 100 B,

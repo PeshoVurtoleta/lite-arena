@@ -20,6 +20,14 @@
  *       the verbatim message asserts; Object.prototype.indexed leaking is caught by 'A4 Object.prototype.indexed'.
  *  A5 -> 'A5 ...' tests (arrayBuffers retention delta, drain retention). The Phase N major / minor GC windows and the lite-leak
  *       tracker.size() part belong to test/torture.mjs (later unit) and are NOT here.
+ *  A5 retention rows run in a dedicated child (M-83): test/fixtures/a5-retention-child.mjs, parent runA5Child and the
+ *       K=4 fail-closed settle in test/tools/a5-settle.mjs. Mutants: child delta forced nonzero -> every child row (the
+ *       parent ignoring delta is equivalent: runA5Child throws on delta !== after - before); child prints two lines /
+ *       exits 0 silent / runs without --expose-gc -> every child row (runA5Child fails closed); window skipped or
+ *       shortened (a5Ops with fewer ops) -> the A5 and retention rows (exact sink, M-84); settle returns a constant ->
+ *       'A5 control ...: retention' (+R reads 0); settle never calls gc() or cap reached returns instead of throwing ->
+ *       'A5 control ...: fail closed'. An A5 assert loosened to <= 0 is a test-text edit no row can catch: review the
+ *       exact `=== 0` / `=== A5_R` asserts (LEDGER #15: no clamped delta).
  *
  * Unchanged-behaviour tests that PASS on the frozen build: 'A4 Object.prototype.indexed is ignored'
  * (no-option registration installs nothing there too).
@@ -28,8 +36,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
-import v8 from 'node:v8';
-import vm from 'node:vm';
+import { settledArrayBuffers, runA5Child, A5_R, SETTLE_K } from './tools/a5-settle.mjs';
 
 const mod = await import(process.env.LITE_ARENA_PATH
     ? pathToFileURL(process.env.LITE_ARENA_PATH).href
@@ -566,57 +573,33 @@ test('A4 Object.prototype.indexed is ignored (only an OWN key counts)', () => {
     }
 });
 
-// gc without a CLI flag (same effect as --expose-gc): deterministic arrayBuffers reads.
-v8.setFlagsFromString('--expose-gc');
-const gc = vm.runInNewContext('gc');
-// Full GC repeated until arrayBuffers stops moving (backing stores are released by background sweepers).
-async function settledArrayBuffers() {
-    let prev = -1;
-    for (let i = 0; i < 100; i++) {
-        gc();
-        await new Promise((r) => setImmediate(r));
-        const cur = process.memoryUsage().arrayBuffers;
-        if (cur === prev) return cur;
-        prev = cur;
-    }
-    return prev;
-}
-
 // ======================= A5 word-0 (GC) =======================
 // arrayBuffers RETENTION delta 0 over 100,000 indexed ops (columns never reallocate on the op loop; gc-settled reads,
-// so this does not see transient allocation: M-50) and retention
-// after 3 cycles. Phase N windows (maxMajor / maxMinor 0) and tracker.size() live in test/torture.mjs.
-function a5Ops(a, F, H, n, seed) {
-    const r = mulberry32(seed);
-    const flags0 = [F.n0, F.n5, F.n31];
-    const hs = new Int32Array(a.capacity);
-    let nLive = 0, sink = 0;
-    for (let i = 0; i < n; i++) {
-        const x = r();
-        const k = x % 8;
-        if (k === 0 && nLive < hs.length) { hs[nLive++] = a.spawn(); }
-        else if (k === 1 && nLive > 0) { const j = (x >>> 4) % nLive; a.despawn(hs[j]); hs[j] = hs[--nLive]; }
-        else if (k === 2 && nLive > 0) { a.setFlags(hs[(x >>> 4) % nLive], r() | 0); }
-        else if (k === 3 && nLive > 0) { a.clearFlags(hs[(x >>> 4) % nLive], r() | 0); }
-        else if (k === 4 && H !== null && nLive > 0) { a.setFlagsHi(hs[(x >>> 4) % nLive], r() | 0); }
-        else if (k === 5) { sink += a.flagCount(flags0[(x >>> 4) % 3]); if (H !== null) sink += a.flagCountHi(H.n31); }
-        else if (k === 6) {
-            const f = flags0[(x >>> 4) % 3];
-            for (let h = a.firstFlagged(f), c = 0; h !== -1 && c < 8; h = a.nextFlagged(f, h), c++) sink += h & 1;
-            if (H !== null) for (let h = a.firstFlaggedHi(H.n0), c = 0; h !== -1 && c < 8; h = a.nextFlaggedHi(H.n0, h), c++) sink += h & 1;
-        }
-        else if (k === 7 && nLive > 0) { a.clearFlags(hs[(x >>> 4) % nLive], -1); if (H !== null) a.clearFlagsHi(hs[(x >>> 4) % nLive], -1); }
-    }
-    return sink;
-}
+// so this does not see transient allocation: M-50), each row in its own `node --expose-gc` child
+// (test/fixtures/a5-retention-child.mjs via runA5Child in test/tools/a5-settle.mjs: no earlier test in its heap,
+// M-83), and retention after 3 cycles. Phase N windows (maxMajor / maxMinor 0) and tracker.size() live in
+// test/torture.mjs.
+// The 100,000-op window's exact sink (equal to the in-process A5 row's sink at HEAD): proves the window ran (M-84).
+const A5_SINK_W0 = 186145;
+test('A5 (word 0): 100,000 indexed ops retain 0 B of arrayBuffers after warm-up', () => {
+    const r = runA5Child('a5-word0');
+    assert.equal(r.sink, A5_SINK_W0, 'window sink (the 100,000 ops ran)');
+    assert.equal(r.delta, 0, 'arrayBuffers delta (sink ' + r.sink + ', reads ' + r.reads + ')');
+});
 
-test('A5 (word 0): 100,000 indexed ops retain 0 B of arrayBuffers after warm-up', async () => {
-    const { a, F } = mkArena(CAP0, W0, null);
-    a5Ops(a, F, null, 30000, 0xA5A5);        // warm-up (JIT + any lazy one-time state)
-    const before = await settledArrayBuffers();   // earlier tests' buffers are gone, nothing frees in the window
-    const sink = a5Ops(a, F, null, 100000, 0x5A5A);
-    const after = await settledArrayBuffers();
-    assert.equal(after - before, 0, 'arrayBuffers delta (sink ' + sink + ')');
+test('A5 control (word 0): retention -- a 65,536 B ArrayBuffer held across the window reads exactly +65,536', () => {
+    const r = runA5Child('retain-word0');
+    assert.equal(r.sink, A5_SINK_W0, 'window sink (the 100,000 ops ran)');
+    assert.equal(r.delta, A5_R, 'arrayBuffers delta with R held (sink ' + r.sink + ', reads ' + r.reads + ')');
+});
+
+test('A5 control (word 0): fail closed -- settledArrayBuffers calls gc before every read, throws when reads never repeat or gc is missing', async () => {
+    let gcCalls = 0;
+    assert.equal(await settledArrayBuffers(() => { gcCalls++; }, () => 5), 5);
+    assert.equal(gcCalls, SETTLE_K, 'gc() calls for K identical reads');
+    let k = 0;
+    await assert.rejects(settledArrayBuffers(() => {}, () => k++, 8), /^Error: arrayBuffers never settled in 8 reads \(last: 4, 5, 6, 7\)$/);
+    await assert.rejects(settledArrayBuffers(undefined), /^TypeError: settledArrayBuffers: gc is not a function \(run under --expose-gc\)$/);
 });
 
 function drainRetention(word0Only) {
