@@ -5,6 +5,38 @@ All notable changes to `@zakkster/lite-arena` are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Tests / tooling
+- New `bench/deopt/run.sh` (`npm run deopt`, M-74 / M-91): the lite-utils 1.4.1 `deopt-diff.sh` (driver mode) wired to
+  Arena, a frozen `BEFORE.js` against the live `Arena.js` (or an `AFTER.js`). Default lane =
+  `bench/inline/workload.mjs`, `--indexed` = `bench/f2/inline-indexed/workload.mjs`. `--fn` = the ruled hot methods
+  that are judged in the lane, plus the workload callers (and, in `--indexed` only, the entry `run`, M-105), because
+  deopt-diff records a deopt under the outermost optimized function. Both drivers
+  must print the same workload sink before any trace. The runner prints fixed "not judged" lines (a list in the
+  script, not detected at run time; from a development probe, node v26.8.2, 3 runs per side): `joinN`, `hasFlags`,
+  `clearFlags` and the entry `run` in the default lane, none in `--indexed` (M-98 / M-105). `--control` traces one
+  build on both sides, with one provoking call added to the after driver (M-97). Exit 0 SAME / 1 DIFF / 2 NO-VERDICT
+  or a refused input (the live or a git-tracked `Arena.js` as BEFORE, a missing or non-1.4.1 lite-utils, a reused
+  `--out`); `--control` exit 0 CONTROL OK / 2 CONTROL FAILED (M-95). Tier: REPORTED, evidence-only; not part of `npm
+  test`.
+- New `bench/code-size/run.sh` (`npm run code-size`, M-80 / M-93): the lite-utils 1.4.1 `code-size-diff.sh` wired to
+  Arena. With no `BEFORE.js` it reports the live `Arena.js`; with a frozen `BEFORE.js` it diffs the two builds;
+  `--indexed` switches to the F2 indexed workload; `--control` (needs a `BEFORE.js`) is a must-fail run on a padded
+  `joinN`. Both builds are staged so each side sees the script path `Arena.js`; the workload sink must be equal before
+  any trace. After the tool output it prints one row per target and per workload caller: bytecode length, exact pin,
+  the 460 B `joinN` ceiling, and the tool's REPORTED native sizes per tier. Pins, ceiling and the pinned node version
+  are parsed from `test/bytecode-budget.test.js` at run time (no second copy). Tier: REPORTED; no size is gated and
+  the runner is not part of `npm test`. Exit 0 OK / SAME, 1 DIFF, 2 NO-VERDICT or a refused input (the live or a
+  git-tracked `Arena.js` as BEFORE, a missing or non-1.4.1 lite-utils, a reused `--out`); `--control` exit 0 CONTROL
+  OK / 2 CONTROL FAILED (M-95). The fixed "not judged" rows (`joinN`, `hasFlags`, `clearFlags` in the default lane,
+  none in `--indexed`) keep the bytecode length and pin; their native size can show only on the caller rows (M-98).
+- New npm scripts `deopt` and `code-size` (`bash bench/deopt/run.sh`, `bash bench/code-size/run.sh`).
+- New fail-closed rows in `test/lite-utils.test.js` (M-96; 13 new rows, 68 -> 81 in that file; DETERMINISTIC, no row
+  traces or times anything): per new runner the lookup rows and a control row, a second-lookup row for `code-size`,
+  and a "live `Arena.js` as BEFORE is refused" row for each. Test counts: 712 tests (710 pass, 0 fail, 2 skipped
+  without `--expose-gc`, node v26.8.2, 2026-12-07).
+
 ## [1.13.0] - 2026-12-06
 
 ### Changed (behavior; MINOR per M-85)
