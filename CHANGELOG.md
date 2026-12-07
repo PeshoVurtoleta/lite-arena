@@ -31,11 +31,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   git-tracked `Arena.js` as BEFORE, a missing or non-1.4.1 lite-utils, a reused `--out`); `--control` exit 0 CONTROL
   OK / 2 CONTROL FAILED (M-95). The fixed "not judged" rows (`joinN`, `hasFlags`, `clearFlags` in the default lane,
   none in `--indexed`) keep the bytecode length and pin; their native size can show only on the caller rows (M-98).
-- New npm scripts `deopt` and `code-size` (`bash bench/deopt/run.sh`, `bash bench/code-size/run.sh`).
+- New `bench/shape/run.sh` (`npm run shape`, M-101 / M-108 / M-112 / M-114): the lite-utils 1.4.1 `shape-diff.sh`
+  (driver mode, `--fn Arena,ixInstall --include-transitions`) wired to Arena, a frozen `BEFORE.js` against the live
+  `Arena.js` (or an `AFTER.js`). One workload (`bench/shape/workload.mjs`) runs the six arena kinds plain / ix0 / ixHi
+  / ixBoth / checked / checkedIx; both builds are staged so each side sees the script `Arena.js`, and both drivers
+  must print the same workload sink before any trace. VERDICT SAME = the map-event SITE multisets (one record per
+  site: function, class, key) of the `Arena` constructor and `ixInstall` are identical before vs after; it does not
+  say the kind set, the shape set or the own-key order is unchanged, nor that a call site shared between kinds is
+  cheap (M-112). DIFF = a new or missing map-event site at one of the two doors, not "slower". NO-VERDICT = nothing
+  known, never re-run for a 0. `--control` stages the AFTER build on both sides and inserts one line in the
+  after-side copy (M-108). Exit 0 SAME / 1 DIFF / 2 NO-VERDICT or a refused input (the live or a git-tracked
+  `Arena.js` as BEFORE, a missing or non-1.4.1 lite-utils, a reused `--out`); `--control` exit 0 CONTROL OK / 2
+  CONTROL FAILED (M-95). Tier: REPORTED, evidence-only; not part of `npm test`.
+- New npm scripts `deopt`, `code-size` and `shape` (`bash bench/deopt/run.sh`, `bash bench/code-size/run.sh`,
+  `bash bench/shape/run.sh`).
 - New fail-closed rows in `test/lite-utils.test.js` (M-96; 13 new rows, 68 -> 81 in that file; DETERMINISTIC, no row
   traces or times anything): per new runner the lookup rows and a control row, a second-lookup row for `code-size`,
-  and a "live `Arena.js` as BEFORE is refused" row for each. Test counts: 712 tests (710 pass, 0 fail, 2 skipped
-  without `--expose-gc`, node v26.8.2, 2026-12-07).
+  and a "live `Arena.js` as BEFORE is refused" row for each.
+- New rows in `test/lite-utils.test.js` for `bench/shape/run.sh` (M-104; 6 new rows, 81 -> 87 in that file;
+  DETERMINISTIC): the four lookup rows, the control row and the "live `Arena.js` as BEFORE is refused" row.
+- New own-key rows in `test/ctor-options.test.js` (M-102; 9 new rows, 35 -> 44 in that file; DETERMINISTIC): the
+  exact own keys, order included, of the six arena kinds (plain / ix0 / ixHi / ixBoth / checked / checkedIx), a
+  census that the six lists are pairwise distinct, and two inserted-field must-fail controls. They gate the kind
+  set and the own-key order that the `npm run shape` verdict does not.
+- Tooling observations (REPORTED, not gates; map-event, deopt-record and code-size verdicts, not timings; Darwin
+  27.2.0 arm64, 12 cores, node v26.8.2, lite-utils 1.4.1, 2026-12-07). `npm run deopt` (`--runs 3`) and `npm run
+  code-size` (runner default, 3 runs per side), one invocation per step, BEFORE 1a5687e (sha256/8 0c9eaea6) vs AFTER
+  09e4ffed (build 2725134), load1 1.72-2.03 per step (02:19Z-02:21Z; the first batch ended on a PRELIMINARY host
+  reading, load1 2.34): `deopt` plain control CONTROL OK and pair VERDICT SAME; `deopt --indexed` control CONTROL OK
+  and pair VERDICT SAME; `code-size --control` default and `--indexed` CONTROL OK; `code-size` report default and
+  `--indexed` VERDICT OK; `code-size` diff default and `--indexed` VERDICT SAME (these two diff steps were refused as
+  NOISY in the first batch and ran in a second batch, load1 1.79 and 1.90; only the second-batch results are counted).
+  `npm run shape` (runner sha256/8 1db63a65, 16:25Z-16:26Z, `--runs 3` per invocation): A/A of the 2725134 build vs
+  the live `Arena.js`, 3 of 3 exit 0 VERDICT SAME (`Arena` 57 | 57 sites, `ixInstall` 8 | 8; PRELIMINARY host, load1
+  2.72, 2.58, 2.41); `--control`, 3 of 3 exit 0 CONTROL OK (`ixInstall` from 8 to 9 sites, MAP_TRANSITION `_ixHiSeen`,
+  `Arena` SAME; QUIET host, load1 2.27, 2.15, 2.14); frozen 1a5687e vs the live `Arena.js`, 1 of 1 VERDICT SAME (QUIET
+  host, load1 2.20). These say nothing about other hosts or node versions.
+- Test counts: 727 tests (725 pass, 0 fail, 2 skipped without `--expose-gc`, node v26.8.2, 2026-12-07).
 
 ## [1.13.0] - 2026-12-06
 

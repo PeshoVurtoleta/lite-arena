@@ -1,8 +1,9 @@
 // lite-utils.mjs -- locate a script of the exact-pinned devDependency @zakkster/lite-utils (M-73) for
 // arena's repo-only V8 tooling: test/tools/lite-utils-run.mjs (npm run inline-budget-diff / bytecode-budget /
 // deopt-diff, M-74; shape-diff / code-size-diff / import-audit, M-80; bench/inline/run.sh and
-// bench/f2/inline-indexed/run.sh, bench/deopt/run.sh and bench/code-size/run.sh through its --path) and the tool tests test/inlining-budget-diff.test.js /
-// test/bytecode-budget.test.js / test/lite-utils.test.js / test/lite-utils-new-tools.test.js (pin 1.4.1, M-79).
+// bench/f2/inline-indexed/run.sh, bench/deopt/run.sh, bench/code-size/run.sh and bench/shape/run.sh through its
+// --path) and the tool tests test/inlining-budget-diff.test.js / test/bytecode-budget.test.js /
+// test/lite-utils.test.js / test/lite-utils-new-tools.test.js (pin 1.4.1, M-79).
 // Test tooling only: not shipped.
 // The resolver logic below is LiteRingBuffer's test/tools/lite-utils.mjs, verbatim.
 //

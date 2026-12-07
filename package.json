@@ -30,6 +30,7 @@
     "inline": "bash bench/inline/run.sh",
     "deopt": "bash bench/deopt/run.sh",
     "code-size": "bash bench/code-size/run.sh",
+    "shape": "bash bench/shape/run.sh",
     "inline-budget-diff": "node test/tools/lite-utils-run.mjs inlining-budget-diff.sh",
     "bytecode-budget": "node test/tools/lite-utils-run.mjs bytecode-budget.sh",
     "deopt-diff": "node test/tools/lite-utils-run.mjs deopt-diff.sh",
