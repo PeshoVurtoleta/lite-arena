@@ -5,7 +5,10 @@ All notable changes to `@zakkster/lite-arena` are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.13.1] - 2026-12-07
+
+Docs and repo-only tooling. `Arena.js`, `Arena.d.ts` and `llms.txt` are byte-identical to 1.13.0; the published
+package differs in `README.md`, `CHANGELOG.md` and `package.json` (the version and three repo-only npm scripts).
 
 ### Tests / tooling
 - New `bench/deopt/run.sh` (`npm run deopt`, M-74 / M-91): the lite-utils 1.4.1 `deopt-diff.sh` (driver mode) wired to
@@ -67,7 +70,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   2.72, 2.58, 2.41); `--control`, 3 of 3 exit 0 CONTROL OK (`ixInstall` from 8 to 9 sites, MAP_TRANSITION `_ixHiSeen`,
   `Arena` SAME; QUIET host, load1 2.27, 2.15, 2.14); frozen 1a5687e vs the live `Arena.js`, 1 of 1 VERDICT SAME (QUIET
   host, load1 2.20). These say nothing about other hosts or node versions.
-- Test counts: 727 tests (725 pass, 0 fail, 2 skipped without `--expose-gc`, node v26.8.2, 2026-12-07).
+- Test counts: 727 tests (725 pass, 0 fail, 2 skipped without `--expose-gc`; 727 pass, 0 skipped under
+  `node --expose-gc --test test/*.test.js`; node v26.8.2, 2026-12-07).
 
 ## [1.13.0] - 2026-12-06
 
