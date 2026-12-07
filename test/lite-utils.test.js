@@ -6,12 +6,13 @@
  * importAuditNodeSkip and their control), M-79 (pin 1.4.1; the old 1.0.0 is refused), M-80 (shape-diff.sh,
  * code-size-diff.sh, import-audit.sh wired: npm scripts + wrapper passthrough here; their sha pins and
  * self-tests live in test/lite-utils-new-tools.test.js), M-81 (alloc-per-op.mjs declined: wrapper exit 2),
- * M-96 (live-BEFORE rows for bench/deopt/run.sh and bench/code-size/run.sh).
+ * M-96 (live-BEFORE rows for bench/deopt/run.sh and bench/code-size/run.sh), M-104 (the same fail-closed
+ * rows for bench/shape/run.sh).
  * The sha pins and self-tests of inlining-budget-diff.sh and bytecode-budget.sh live in
  * test/inlining-budget-diff.test.js and test/bytecode-budget.test.js, not here.
- * Tier: DETERMINISTIC (no V8 trace; every tree is a temp dir built here, except the two M-96 live-BEFORE
- * rows, which run bench/deopt/run.sh and bench/code-size/run.sh in this checkout and are refused before any
- * write or trace). Expected values come from the plan
+ * Tier: DETERMINISTIC (no V8 trace; every tree is a temp dir built here, except the three live-BEFORE
+ * rows (M-96, M-104), which run bench/deopt/run.sh, bench/code-size/run.sh and bench/shape/run.sh in this
+ * checkout and are refused before any write or trace). Expected values come from the plan
  * assertions (A1-A3, A7) and the wrapper contract, never from running the code. The one row that spawns a
  * real lite-utils script (deopt-diff.sh --self-test) skips on win32 or, with a named reason, on a node older
  * than lite-utils' engines (M-78); stub-tree rows always run on POSIX. Revert checks point this file at a
@@ -41,10 +42,12 @@ const DEOPT_SHA = 'fc66f071d1ce2ad5ba9a4e49d63b14392366fafdc60de9fecba6f908debf9
 const DEOPT_LINES = 1864;
 const DEOPT_CHECKS = 107;
 const RUNSH = ['bench/inline/run.sh', 'bench/f2/inline-indexed/run.sh', 'bench/deopt/run.sh',
-    'bench/code-size/run.sh'];
+    'bench/code-size/run.sh',
+    'bench/shape/run.sh'];
 // M-96: the new runners also name the failed lookup (<dir>/run.sh: cannot locate lite-utils <tool> (see above)).
 const NEW_RUNSH = { 'bench/deopt/run.sh': ['deopt', 'deopt-diff.sh'],
-    'bench/code-size/run.sh': ['code-size', 'code-size-diff.sh'] };
+    'bench/code-size/run.sh': ['code-size', 'code-size-diff.sh'],
+    'bench/shape/run.sh': ['shape', 'shape-diff.sh'] };   // M-104: sibling parity
 
 const temps = [];
 function tmp(prefix) { const d = realpathSync(mkdtempSync(join(tmpdir(), prefix))); temps.push(d); return d; }
@@ -262,7 +265,7 @@ describe('run.sh lookup (A3)', { skip }, () => {
         ['no package', { pj: null }, /lite-utils missing: /],
         ['version 1.0.1', { pj: { name: WANT_NAME, version: '1.0.1' } }, /lite-utils version 1\.0\.1 at /],
         ['wrong name', { pj: { name: '@zakkster/lite-utilz', version: '1.4.1' } }, /lite-utils package.json names /],
-        // import-audit.sh is looked up by no runner, so "missing" means the runner's own tool is missing (all four)
+        // import-audit.sh is looked up by no runner, so "missing" means the runner's own tool is missing (all five)
         ['missing script', { scripts: { 'import-audit.sh': 'exit 0\n' } }, /lite-utils script missing: /],
     ];
     for (const rel of RUNSH) {

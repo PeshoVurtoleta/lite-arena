@@ -13,7 +13,7 @@ STATISTICAL / REPORTED / PRELIMINARY / NOMINAL); numbers are copied from the sou
 recomputed. This file is not shipped (not in `package.json` `files[]`).
 
 Numbering note: #1-#5 are the inlining / bytecode-budget family (section A), #6-#11 the
-fail-closed semantics family (B), #12-#15 the allocation-gate family (C), #16-#22, #35 and #36 the
+fail-closed semantics family (B), #12-#15 the allocation-gate family (C), #16-#22, #35, #36 and #37 the
 measurement and harness family (D), #23 the docs-drift family (E), #24-#34 the 2026-11-06
 audit family (F). The audit's 15 distinct findings (O-1..O-10, F-1..F-8, with O-5 = F-2,
 O-10 = F-3, O-7 ~ F-5) are all CONFIRMED by both auditors; triage rulings are M-56..M-67.
@@ -41,10 +41,10 @@ proof.
    build, or that measures retention when it is titled allocation, or that cannot see a
    once-per-N allocation, is not a gate. Every gate gets a must-fail control and a
    revert-check; a parity gate's revert-check is a live-build mutant. *(#13, #14, #15,
-   #20, #31, #34, #35, #36)*
+   #20, #31, #34, #35, #36, #37)*
 6. **A control that fails voids the harness, not just the row.** An A/A control that reads
    1.76x in 11/11 rounds means no row of that harness is trusted. Identical `new Function`
-   sources share V8 feedback; give each config unique source. *(#16, #17)*
+   sources share V8 feedback; give each config unique source. *(#16, #17, #37)*
 7. **Every claim has one verification tier, and a claim with no tier is unproven.** Timing
    is REPORTED only in this package (no statistical host); counts and bytecode lengths are
    DETERMINISTIC and gated; docs word measurements as measurements. *(#18, #23, #30, #31, #36)*
@@ -403,6 +403,61 @@ reads, throws after 200 reads; an in-process control checks one gc call per read
 throw when gc is missing. The stdio-drain settle stays OUT (M-83): it fixes counted user Buffers held by pending writes (k4 3 / 400 nonzero vs drain 0 / 400, REPORTED), but no A5 file writes to stdout and the runner's own pending results are not counted.
 **Source:** M-82, M-83, M-84; `.handoff/evidence/burstA2/settle-probe.md`; gate-20261206T040120Z.log; review r1 REJECTED
 (B1 LITERAL, B2 DESIGN) -> r2 APPROVED.
+
+### #37 -- shape-diff reads map events, not inline-cache states: a shared call site is invisible to it
+
+**Tried / broke.** FILLER 56 / M-75 / M-80 wanted a shape-diff driver that shows the cost of a call site SHARED
+between arena kinds (the U9 mixed-site question). It cannot: the probe read "six per-kind loops" vs "one shared
+loop" as SAME 6 of 6 (`.handoff/evidence/tooling-U3/probe-report.md` P4; design reason `.handoff/PROPOSAL-U3-shape.md`
+:74-77, M-101). The first SAME wording then broke too (code review r1 of the runner REJECTED, CLASS DESIGN, ruled
+M-112): REPORTED, one host (2026-12-07T16:12:56Z, node v26.8.2, QUIET load1 1.34, runner sha256/8 1d89ca99), build
+2725134 / 09e4ffed with its last ixInstall line `a.despawn = ixDespawn;` changed to `if (!c) a.despawn = ixDespawn;`
+read exit 0, VERDICT SAME in 2 of 2 invocations through `bench/shape/run.sh` (Arena 57 | 57, ixInstall 8 | 8),
+although `Reflect.ownKeys` of the checkedIx kind went 43 -> 42 (= checked) and the %HaveSameMap census of
+`bench/f2/mixed-child.mjs --config MEGA` went maps 6 -> 5. The DETERMINISTIC own-key rows catch it: A1 checkedIx and
+A2 census of `test/ctor-options.test.js` fail on that mutant. An install ORDER change is not reliably a DIFF either
+(re-review r2 REJECTED, CLASS LITERAL, M-114; REPORTED): swapping the setFlags / clearFlags installs read DIFF
+attributed to `Arena`, not `ixInstall` (57 -> 59 sites, 1 of 1; 2026-12-07T16:11:26Z, node v26.8.2, QUIET load1
+1.57), while swapping the setFlagsHi / clearFlagsHi installs read exit 0, VERDICT SAME 2 of 2 (2026-12-07T16:22:46Z,
+node v26.8.2, PRELIMINARY load1 2.73, runner 6f1860e8) although the own-key order of ixHi and ixBoth changed; rows A1
+ixHi and A1 ixBoth of `test/ctor-options.test.js` fail on that swap.
+**Mechanism.** lite-utils 1.4.1 shape-diff.sh reads MAP events (transitions, descriptor replacements, field
+generalizations, elements-kind moves), not inline-cache states, so a shared call site is invisible to it: "own sites
+vs one shared site" reads SAME by construction. It keeps ONE record per site (function, class, key); hit counts and
+which kinds reach a site are not compared. Probe, with --include-transitions, node v26.8.2: `Arena` 57, `ixInstall` 8
+(default mode: 0 | 0 and 3 | 3; the proposal's nominal 42 / 9 is superseded).
+**Outcome.** M-101 re-scoped the unit to the lane M-101 named shape-SET (after M-112: a map-event SITE lane)
+`bench/shape/run.sh` + `bench/shape/workload.mjs` (6 arena kinds; a build A/B on `Arena` + `ixInstall` with
+--include-transitions). SAME = identical map-event SITE multisets for `Arena` and `ixInstall` (M-112: one record per
+site; which arena kinds reach a site is not compared); it does NOT mean the shape set / kind set is unchanged -- that
+is gated by the M-102 own-key rows. DIFF = a new or missing site (the mixed-site row is then stale: re-run
+`bench/f2/mixed-site.mjs`); own-key ORDER, like the kind set, is gated by the M-102 rows. The shared-site cost stays a
+REPORTED timing number. DETERMINISTIC rows beside it: own-key rows in `test/ctor-options.test.js` (M-102) and the
+fail-closed rows for the runner in `test/lite-utils.test.js` (M-104). Law 6 half: an A/A run that is not SAME would
+have voided / declined the lane (M-103, M-109); 0 of 10 in the probe, 0 of 3 in each of r1, r2, r3 through the runner.
+REPORTED measurements:
+- Development probe (throwaway staging, 2026-12-07 02:12:25Z-02:15:43Z, node v26.8.2, darwin arm64, lite-utils
+  1.4.1, host PRELIMINARY, load1 2.55-3.65, baseline 1.34, no other node >= 10% CPU; 22 traced runs, --runs 3 each):
+  A/A null 10 of 10 SAME (k = 0 / 10, M-103 / M-109); control (one inserted line `if (hi) a._ixHiSeen = true;` in
+  ixInstall) DIFF 3 of 3 with --include-transitions (ixInstall 8 -> 9, MAP_TRANSITION _ixHiSeen) and SAME without
+  the flag (1 invocation), so the control has teeth only with the flag; six per-kind loops vs one shared loop
+  SAME 6 of 6; 1a5687e vs 2725134 SAME.
+- Lane through the shipped runner, run r3 at the final runner (M-114; 2026-12-07T16:25:55Z-16:26:55Z, node v26.8.2,
+  darwin arm64, 12 cores, lite-utils 1.4.1, --runs 3 per invocation; host: the 3 A/A runs PRELIMINARY, load1
+  2.41-2.72 at step start (>= baseline 1.34 + 1), the 3 control runs and the 1a5687e run QUIET, load1 2.14-2.27; 0
+  other node >= 10% CPU on all 7; verdicts are map-event multisets, not timings, so PRELIMINARY is recorded, not a
+  void; runner sha256/8 1db63a65, workload f4ff17b5; builds 2725134 / 09e4ffed (frozen) vs live Arena.js 09e4ffed):
+  A/A 3 of 3 exit 0 VERDICT SAME (Arena 57 | 57, ixInstall 8 | 8); --control (M-108) 3 of 3 exit 0 CONTROL OK
+  (ixInstall 8 -> 9, `before=0 after=1 ixInstall MAP_TRANSITION _ixHiSeen`, Arena SAME); 1a5687e / 0c9eaea6 vs live
+  1 of 1 VERDICT SAME. Earlier: r1 (runner 1d89ca99, 16:00:44Z-16:01:45Z, QUIET, load1 1.60-1.77) and r2 (runner
+  6f1860e8, 16:19:55Z-16:20:55Z, QUIET, load1 1.60-1.97) read the same on all 7 runs each; the three runners differ
+  by header comment lines only.
+**Source:** M-75, M-80, M-101, M-102, M-103, M-104, M-108, M-109, M-112, M-113, M-114;
+`.handoff/PROPOSAL-U3-shape.md`;
+`.handoff/evidence/tooling-U3/probe-report.md`; `.handoff/evidence/tooling-U3/lane/summary.txt`;
+`.handoff/evidence/tooling-U3/lane-r2/summary.txt`; `.handoff/evidence/tooling-U3/lane-r3/summary.txt`;
+`.handoff/evidence/tooling-U3/review-b1/log-batch2.txt`, `log-batch3.txt`,
+`log-batch5.txt`.
 
 ---
 

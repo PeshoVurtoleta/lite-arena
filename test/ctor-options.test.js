@@ -327,3 +327,77 @@ test('A10 P absolute: own-key shape of an unchecked arena equals the 1a5687e lit
 test('A10 P absolute: own-key shape of a checked arena equals the 1a5687e literal', () => {
     assert.deepEqual(Reflect.ownKeys(new Arena(8, { checked: true })), KEYS.c);
 });
+
+// ---------------------------------------------------------------- M-102 own-key census (U3)
+// Literals below are the 2725134 build's probe output (Reflect.ownKeys of the six kinds, A1 calls), copied from
+// that build's probe output, not from the live build at test-writing time: U / C are the A10 lists above and each
+// delta is the probe's tail after them (the 1a5687e build prints the identical six lists). Expected values come
+// from the planner ASSERTIONS A1-A3 of PLAN-U3. The test reads no .handoff/ path.
+import { readFileSync } from 'node:fs';
+
+const M102_N = ['f0'];
+const M102_X = { indexed: M102_N };
+const M102_KINDS = ['plain', 'ix0', 'ixHi', 'ixBoth', 'checked', 'checkedIx'];
+function m102Build(M, kind) {
+    const A = M.Arena;
+    const a = kind === 'checked' || kind === 'checkedIx' ? new A(8, { checked: true }) : new A(8);
+    if (kind === 'plain' || kind === 'checked') a.registerFlags(M102_N);
+    else if (kind === 'ixHi') { a.registerFlags(M102_N); a.registerFlagsHi(M102_N, M102_X); }
+    else { a.registerFlags(M102_N, M102_X); if (kind === 'ixBoth') a.registerFlagsHi(M102_N, M102_X); }
+    return a;
+}
+const m102Keys = (M, kind) => Reflect.ownKeys(m102Build(M, kind));
+const M102 = {
+    plain: KEYS.u,
+    ix0: [...KEYS.u, 'setFlags', 'clearFlags', 'despawn'],
+    ixHi: [...KEYS.u, 'setFlagsHi', 'clearFlagsHi', 'despawn'],
+    ixBoth: [...KEYS.u, 'setFlags', 'clearFlags', 'despawn', 'setFlagsHi', 'clearFlagsHi'],
+    checked: KEYS.c,
+    checkedIx: [...KEYS.c, 'despawn'],
+};
+const M102_LEN = { plain: 26, ix0: 29, ixHi: 29, ixBoth: 31, checked: 42, checkedIx: 43 };
+const m102Splice = (list, i) => [...list.slice(0, i), '_m102', ...list.slice(i)];
+
+for (const kind of M102_KINDS) {
+    test(`A1 P M-102 ${kind}: own keys equal the 2725134 literal (${M102_LEN[kind]} keys, order included)`, () => {
+        assert.equal(M102[kind].length, M102_LEN[kind]);
+        assert.deepEqual(m102Keys(mod, kind), M102[kind]);
+    });
+}
+
+test('A2 P M-102 census: the six own-key lists are pairwise distinct', () => {
+    const seen = new Set();
+    for (const kind of M102_KINDS) seen.add(JSON.stringify(m102Keys(mod, kind)));
+    assert.equal(seen.size, 6);
+});
+
+// A3 must-fail controls (LEDGER law 5): a tmpdir copy of the live Arena.js with one count-checked insertion;
+// the live lists must then move exactly as predicted, so the A1 literals are shown to have teeth.
+async function m102Mutant(anchor, insertion) {
+    const src = readFileSync(join(ROOT, 'Arena.js'), 'utf8');
+    const parts = src.split(anchor);
+    assert.equal(parts.length - 1, 1, 'mutation anchor must match exactly once, found ' + (parts.length - 1));
+    const dir = mkdtempSync(join(tmpdir(), 'arena-m102-'));
+    try {
+        writeFileSync(join(dir, 'package.json'), '{"type":"module"}\n');
+        writeFileSync(join(dir, 'Arena.js'), parts[0] + anchor + insertion + parts[1]);
+        return await import(pathToFileURL(join(dir, 'Arena.js')).href);
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+}
+
+test('A3 M-102 control MC: ctor `this._m102 = 0;` after _ixCntHi lands at index 26 in all six lists', async () => {
+    const m = await m102Mutant('        this._ixCntHi = null;\n', '        this._m102 = 0;\n');
+    for (const kind of M102_KINDS) {
+        assert.deepEqual(m102Keys(m, kind), m102Splice(M102[kind], 26), kind);
+    }
+});
+
+test('A3 M-102 control MI: ixInstall `a._m102 = 0;` lands at 26 (ix0, ixHi, ixBoth) / 42 (checkedIx)', async () => {
+    const m = await m102Mutant('function ixInstall(a, hi) {\n', '    a._m102 = 0;\n');
+    assert.deepEqual(m102Keys(m, 'plain'), M102.plain);
+    assert.deepEqual(m102Keys(m, 'checked'), M102.checked);
+    for (const kind of ['ix0', 'ixHi', 'ixBoth']) assert.deepEqual(m102Keys(m, kind), m102Splice(M102[kind], 26), kind);
+    assert.deepEqual(m102Keys(m, 'checkedIx'), m102Splice(M102.checkedIx, 42));
+});
