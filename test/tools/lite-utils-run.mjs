@@ -1,7 +1,8 @@
 // lite-utils-run.mjs -- run one script of the exact-pinned devDependency @zakkster/lite-utils 1.4.1
 // (M-73, M-79), fail closed. Behind `npm run inline-budget-diff / bytecode-budget / deopt-diff` (M-74)
 // and `npm run shape-diff / code-size-diff / import-audit` (M-80); bench/inline/run.sh and
-// bench/f2/inline-indexed/run.sh take the script path from --path.
+// bench/f2/inline-indexed/run.sh, bench/deopt/run.sh and bench/code-size/run.sh take the script path from
+// --path.
 // Test tooling only: not shipped.
 //
 //   node test/tools/lite-utils-run.mjs FILE [ARGS...]    run `bash <script> ARGS...`

@@ -5,15 +5,18 @@
  * M-76 (allocation-diff.sh declined: wrapper exit 2), M-78 (the node skip helpers liteUtilsNodeSkip /
  * importAuditNodeSkip and their control), M-79 (pin 1.4.1; the old 1.0.0 is refused), M-80 (shape-diff.sh,
  * code-size-diff.sh, import-audit.sh wired: npm scripts + wrapper passthrough here; their sha pins and
- * self-tests live in test/lite-utils-new-tools.test.js), M-81 (alloc-per-op.mjs declined: wrapper exit 2).
+ * self-tests live in test/lite-utils-new-tools.test.js), M-81 (alloc-per-op.mjs declined: wrapper exit 2),
+ * M-96 (live-BEFORE rows for bench/deopt/run.sh and bench/code-size/run.sh).
  * The sha pins and self-tests of inlining-budget-diff.sh and bytecode-budget.sh live in
  * test/inlining-budget-diff.test.js and test/bytecode-budget.test.js, not here.
- * Tier: DETERMINISTIC (no V8 trace; every tree is a temp dir built here). Expected values come from the plan
+ * Tier: DETERMINISTIC (no V8 trace; every tree is a temp dir built here, except the two M-96 live-BEFORE
+ * rows, which run bench/deopt/run.sh and bench/code-size/run.sh in this checkout and are refused before any
+ * write or trace). Expected values come from the plan
  * assertions (A1-A3, A7) and the wrapper contract, never from running the code. The one row that spawns a
  * real lite-utils script (deopt-diff.sh --self-test) skips on win32 or, with a named reason, on a node older
  * than lite-utils' engines (M-78); stub-tree rows always run on POSIX. Revert checks point this file at a
- * mutated copy by copying it (with test/tools, bench, package.json) into a temp root: every path below derives
- * from this file's own location.
+ * mutated copy by copying it (with test/tools, bench, package.json, Arena.js and node_modules) into a temp
+ * root: every path below derives from this file's own location.
  *
  * MIT (c) Zahary Shinikchiev <shinikchiev@yahoo.com>
  */
@@ -22,7 +25,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
-    mkdtempSync, mkdirSync, readFileSync, writeFileSync, copyFileSync, rmSync, existsSync, realpathSync,
+    mkdtempSync, mkdirSync, readFileSync, writeFileSync, copyFileSync, rmSync, existsSync, realpathSync, symlinkSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -37,7 +40,11 @@ const WANT_VERSION = '1.4.1';   // M-79; the old pin '1.0.0' must be refused
 const DEOPT_SHA = 'fc66f071d1ce2ad5ba9a4e49d63b14392366fafdc60de9fecba6f908debf9772';
 const DEOPT_LINES = 1864;
 const DEOPT_CHECKS = 107;
-const RUNSH = ['bench/inline/run.sh', 'bench/f2/inline-indexed/run.sh'];
+const RUNSH = ['bench/inline/run.sh', 'bench/f2/inline-indexed/run.sh', 'bench/deopt/run.sh',
+    'bench/code-size/run.sh'];
+// M-96: the new runners also name the failed lookup (<dir>/run.sh: cannot locate lite-utils <tool> (see above)).
+const NEW_RUNSH = { 'bench/deopt/run.sh': ['deopt', 'deopt-diff.sh'],
+    'bench/code-size/run.sh': ['code-size', 'code-size-diff.sh'] };
 
 const temps = [];
 function tmp(prefix) { const d = realpathSync(mkdtempSync(join(tmpdir(), prefix))); temps.push(d); return d; }
@@ -255,7 +262,8 @@ describe('run.sh lookup (A3)', { skip }, () => {
         ['no package', { pj: null }, /lite-utils missing: /],
         ['version 1.0.1', { pj: { name: WANT_NAME, version: '1.0.1' } }, /lite-utils version 1\.0\.1 at /],
         ['wrong name', { pj: { name: '@zakkster/lite-utilz', version: '1.4.1' } }, /lite-utils package.json names /],
-        ['missing script', { scripts: { 'deopt-diff.sh': 'exit 0\n' } }, /lite-utils script missing: /],
+        // import-audit.sh is looked up by no runner, so "missing" means the runner's own tool is missing (all four)
+        ['missing script', { scripts: { 'import-audit.sh': 'exit 0\n' } }, /lite-utils script missing: /],
     ];
     for (const rel of RUNSH) {
         for (const [name, o, re] of cases) {
@@ -266,6 +274,11 @@ describe('run.sh lookup (A3)', { skip }, () => {
                 assert.match(r.stderr, re);
                 assert.match(r.stderr, /VERDICT NO-VERDICT/);
                 assert.doesNotMatch(r.stderr, /no such file:/);
+                if (NEW_RUNSH[rel]) {
+                    const [d, tool] = NEW_RUNSH[rel];
+                    const want = `${d}/run.sh: cannot locate lite-utils ${tool} (see above)`;
+                    assert.ok(r.stderr.includes(want), r.stderr);
+                }
             });
         }
         test(`${rel}: control, a 1.4.1 stub passes the lookup and fails on the missing BEFORE`, async () => {
@@ -275,6 +288,38 @@ describe('run.sh lookup (A3)', { skip }, () => {
             assert.match(r.stderr, /no such file: /);
             assert.match(r.stderr, /VERDICT NO-VERDICT/);
             assert.doesNotMatch(r.stderr, /lite-utils (missing|version|package\.json|script)/);
+        });
+    }
+});
+
+describe('bench/code-size/run.sh second lookup (M-96, O-1)', { skip }, () => {
+    test('only code-size-diff.sh present: bytecode-budget.sh lookup fails, exit 2, pre-BEFORE', async () => {
+        const root = stubRoot({ scripts: { 'code-size-diff.sh': 'exit 0\n' } });
+        const r = await run('bash', [join(root, 'bench/code-size/run.sh'), join(root, 'no-such-before.js')],
+            { cwd: root });
+        assert.equal(r.status, 2, r.stderr);
+        assert.match(r.stderr, /lite-utils script missing: /);
+        assert.match(r.stderr, /cannot locate lite-utils bytecode-budget\.sh/);
+        assert.match(r.stderr, /VERDICT NO-VERDICT/);
+        assert.doesNotMatch(r.stderr, /no such file:/);
+    });
+});
+
+describe('new runners refuse the live Arena.js as BEFORE (M-96)', { skip }, () => {
+    for (const [rel, [d]] of Object.entries(NEW_RUNSH)) {
+        test(`${rel}: the live Arena.js, direct and through a symlink -> exit 2, nothing written`, async () => {
+            const dir = tmp('lu-live-');
+            const link = join(dir, 'link.js');
+            symlinkSync(join(ROOT, 'Arena.js'), link);
+            for (const before of [join(ROOT, 'Arena.js'), link]) {
+                const out = join(dir, 'o');
+                const r = await run('bash', [join(ROOT, rel), '--out', out, before], { cwd: ROOT });
+                assert.equal(r.status, 2, before + ': ' + r.stderr);
+                assert.ok(r.stderr.includes(`${d}/run.sh: BEFORE is the live Arena.js; freeze a copy first`), r.stderr);
+                assert.match(r.stderr, /VERDICT NO-VERDICT/);
+                assert.equal(r.stdout, '');
+                assert.equal(existsSync(out), false, before + ': --out was created');
+            }
         });
     }
 });
