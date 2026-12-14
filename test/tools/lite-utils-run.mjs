@@ -20,9 +20,9 @@
 // a lite-utils that is missing, unreadable, misnamed, not exactly 1.4.1 or lacks FILE, a spawn error,
 // any other exit code, a child killed by a signal, an uncaught error in this wrapper, and a SIGINT /
 // SIGTERM / SIGHUP to this wrapper. The script runs as its own process group (detached; stdin ignored,
-// stdout / stderr inherited); on one of those signals the wrapper sends it to the whole group, SIGKILLs
-// the group 3 s later if the script is still running, and exits 2 only once the group is gone (or after
-// a further 2 s).
+// stdout / stderr inherited); on one of those signals the wrapper sends it to the whole group and SIGKILLs
+// the group 3 s later if the script is still running; once the script is gone it SIGKILLs what is left of
+// the group every 20 ms, and exits 2 only once the group is gone (or 2 s after the script ended).
 //
 // MIT (c) Zahary Shinikchiev <shinikchiev@yahoo.com>
 import { spawn } from 'node:child_process';
@@ -46,9 +46,10 @@ let stopping = '';
 let finished = false;
 
 function say(msg) { process.stderr.write('lite-utils-run: ' + msg + '\n'); }
+// true = the group still exists. Only ESRCH means it is gone: macOS answers EPERM while only zombies are left.
 function killGroup(sig) {
     if (child === null || !(child.pid > 0)) return false;
-    try { process.kill(-child.pid, sig); return true; } catch { return false; }
+    try { process.kill(-child.pid, sig); return true; } catch (e) { return e.code !== 'ESRCH'; }
 }
 // Exit 2 at once (nothing is running, or the uncaught-error path).
 function die(msg) {
@@ -130,13 +131,13 @@ function finish(status, signal, err) {
     process.exitCode = code;
 }
 
-// After a stop signal: the script is gone; SIGKILL what is left of its group, wait (bounded) until
-// the group no longer exists, then exit 2.
+// After a stop signal: the script is gone; SIGKILL what is left of its group until the group no longer
+// exists (bounded), then exit 2. Every poll sends SIGKILL again: a process forked while the first one was
+// being delivered can miss it, and probing with signal 0 would only watch that process live on.
 function reap(status, signal) {
-    killGroup('SIGKILL');
     const t0 = Date.now();
     const poll = () => {
-        if (killGroup(0) && Date.now() - t0 < REAP_MS) { setTimeout(poll, 20); return; }
+        if (killGroup('SIGKILL') && Date.now() - t0 < REAP_MS) { setTimeout(poll, 20); return; }
         finish(status, signal, '');
     };
     poll();
