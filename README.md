@@ -600,7 +600,7 @@ Four levels of verification, depending on how deep you want to go.
 npm test
 ```
 
-Runs **727 test cases** (725 pass, 2 skipped without `--expose-gc`, on node v26.8.2, 2026-12-07; other node versions also skip the 6 version-pinned bytecode rows, node majors other than 24 / 26 / 27 the import-audit live and must-fail rows, and node < 22 every row that spawns a lite-utils script) under `node --test`, covering:
+Runs **728 test cases** (726 pass, 2 skipped without `--expose-gc`, on node v26.8.2, 2026-12-15; other node versions also skip the 6 version-pinned bytecode rows, node majors other than 24 / 26 / 27 the import-audit live and must-fail rows, and node < 22 every row that spawns a lite-utils script) under `node --test`, covering:
 
 | Group | What's tested |
 |---|---|
@@ -627,7 +627,7 @@ Runs **727 test cases** (725 pass, 2 skipped without `--expose-gc`, on node v26.
 | Tooling gates | the sha256 pins + `--self-test` smoke of the exact-pinned `@zakkster/lite-utils` 1.4.1 scripts (`test/inlining-budget-diff.test.js`, `test/bytecode-budget.test.js`, `test/lite-utils.test.js` (deopt-diff), `test/lite-utils-new-tools.test.js`), the resolver / wrapper fail-closed rows (`test/lite-utils.test.js`), including, for `bench/deopt/run.sh`, `bench/code-size/run.sh` and `bench/shape/run.sh`, the lookup rows (a missing, wrong-name or wrong-version lite-utils or a missing script exits 2 before the BEFORE check) and the rows that refuse the live `Arena.js` as BEFORE (direct or through a symlink: exit 2, nothing written); the `import-audit` gate: `Arena.js` must read CLEAN, the first gate on the `sideEffects: false` claim (within import-audit's G / H / E / L / M / P records, accidental side effects only; not detected: lite-utils llms.txt Known limits #182) (DETERMINISTIC; must-fail controls: a side-effecting fixture and an `Arena.js` copy with an appended global both read DIRTY; node 24 / 26 / 27 only); rows that spawn a lite-utils script skip with a named reason on node < 22 (pin / teeth / resolver / stub rows always run), and the import-audit live and must-fail rows skip on node majors other than 24 / 26 / 27; hot-method bytecode-length pins on node v26.8.2 and the joinN <= 460 B ceiling |
 | Zero-allocation guarantee | 100k spawn/despawn → < 1 MB heap (requires `--expose-gc`) |
 
-Two zero-allocation cases require `--expose-gc`; without it they skip (`npm test` (`node --test test/*.test.js`) -> `725 passed, 2 skipped` (node v26.8.2, 2026-12-07), or under `node --expose-gc --test test/*.test.js` the two cases run instead of skipping, `727 passed` (node v26.8.2, 2026-12-07); other node versions also skip the 6 version-pinned bytecode rows, node majors other than 24 / 26 / 27 the import-audit live and must-fail rows, and node < 22 every row that spawns a lite-utils script). Suitable for CI.
+Two zero-allocation cases require `--expose-gc`; without it they skip (`npm test` (`node --test test/*.test.js`) -> `726 passed, 2 skipped` (node v26.8.2, 2026-12-15), or under `node --expose-gc --test test/*.test.js` the two cases run instead of skipping, `728 passed` (node v26.8.2, 2026-12-15); other node versions also skip the 6 version-pinned bytecode rows, node majors other than 24 / 26 / 27 the import-audit live and must-fail rows, and node < 22 every row that spawns a lite-utils script). Suitable for CI.
 
 ### 2. Torture gate — "does zero-GC actually hold under stress?"
 
@@ -663,7 +663,7 @@ A 50,000-particle gravity simulation. Drag to move the gravity well; observe con
 
 | Command | What it does |
 |---|---|
-| `npm test` | Run the unit suite (727 cases: 725 pass, 2 skipped without `--expose-gc`; `npm test` on node v26.8.2, 2026-12-07) under `node --test` |
+| `npm test` | Run the unit suite (728 cases: 726 pass, 2 skipped without `--expose-gc`; `npm test` on node v26.8.2, 2026-12-15) under `node --test` |
 | `npm run test:watch` | Re-run on save |
 | `npm run torture` | Run the zero-GC torture gate (`node --expose-gc test/torture.mjs`) |
 | `npm run bench` | Run the Node benchmark, write `bench/bench-results.json` |

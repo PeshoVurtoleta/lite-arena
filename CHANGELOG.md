@@ -5,6 +5,26 @@ All notable changes to `@zakkster/lite-arena` are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+Repo-only test tooling and docs. `Arena.js`, `Arena.d.ts` and `llms.txt` are unchanged.
+
+### Tests / tooling
+- `test/tools/lite-utils-run.mjs` (repo-only, not published): after a SIGINT / SIGTERM / SIGHUP to the wrapper, once
+  the script is gone, the wrapper now SIGKILLs what is left of the script's process group every 20 ms until the group
+  is gone, for at most 2 s after the script ended. Before, it sent one SIGKILL and then only probed, so a process
+  forked while that kill was being delivered could survive, and the SIGTERM row of `test/lite-utils.test.js` could
+  fail at random (same defect and fix as lite-pick, which saw it in CI on node 24, macOS). Found in review: the
+  wrapper read every error from the group kill as "the group is gone"; only ESRCH means that (macOS answers EPERM
+  while only zombies are left), so it could exit 2 before the group was gone.
+- `test/lite-utils.test.js` (1 new row, 87 -> 88 in that file; DETERMINISTIC): a preload answers the first group
+  SIGKILL with EPERM and drops it; the row requires the kill to be sent again and the group to be gone. It fails on
+  the old wrapper, on re-sending without the ESRCH check, and on the ESRCH check with a single kill. The stub of the
+  existing SIGTERM row now prints the group id after its trap is set, so the process that ignores SIGTERM is in the
+  group when the signal arrives.
+- Test counts: 728 tests (726 pass, 0 fail, 2 skipped without `--expose-gc`; 728 pass, 0 skipped under
+  `node --expose-gc --test test/*.test.js`; node v26.8.2, 2026-12-15).
+
 ## [1.13.1] - 2026-12-07
 
 Docs and repo-only tooling. `Arena.js`, `Arena.d.ts` and `llms.txt` are byte-identical to 1.13.0; the published
